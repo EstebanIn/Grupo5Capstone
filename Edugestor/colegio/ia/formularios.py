@@ -1,3 +1,5 @@
+import json
+
 from django import forms
 
 from .asistentes import TIPOS_MATERIAL
@@ -31,18 +33,30 @@ class FormularioBaseDocente(forms.Form):
         from .curriculo import catalogo_de_carga
         cargas = cargas_docente(docente)
         self.fields["carga"].queryset = cargas
-        grupos, vistos = [], set()
+        grupos, vistos, por_carga, catalogo_js = [], set(), {}, []
         for carga in cargas:
             datos = catalogo_de_carga(carga)
-            if not datos or id(datos) in vistos:
+            if not datos:
+                continue
+            nombre = f"{datos['asignatura']} · {datos['nivel']}° básico"
+            por_carga[str(carga.pk)] = nombre
+            if id(datos) in vistos:
                 continue
             vistos.add(id(datos))
-            grupos.append((f"{datos['asignatura']} · {datos['nivel']}° básico", [
+            grupos.append((nombre, [
                 (oa["codigo"], f"{oa['codigo']} · {oa['texto'][:90]}{'…' if len(oa['texto']) > 90 else ''}")
                 for oa in datos["objetivos"]]))
+            catalogo_js.append({"grupo": nombre, "objetivos": [
+                {"codigo": oa["codigo"], "numero": oa.get("numero", ""), "eje": oa.get("eje", ""), "texto": oa["texto"]}
+                for oa in datos["objetivos"]]})
         self.fields["oa"].choices = [(PERSONALIZADO, "Objetivo personalizado (lo escribo abajo)")] + grupos
         if not grupos:
             self.fields["oa"].widget = forms.HiddenInput()
+        else:
+            # ia_oa.js usa estos datos para mostrar un selector agrupado por eje, con búsqueda y
+            # el texto completo del OA. Sin JavaScript queda el <select> nativo.
+            self.fields["oa"].widget.attrs["data-oa-selector"] = json.dumps(
+                {"cargas": por_carga, "catalogos": catalogo_js}, ensure_ascii=False)
         # Al recuperar un trabajo, el campo de texto vuelve a mostrar solo el foco escrito.
         if self.initial.get("oa"):
             self.initial["objetivo"] = self.initial.get("foco", "")
