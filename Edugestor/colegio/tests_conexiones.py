@@ -1,4 +1,4 @@
-"""Conexiones de usuario: aislamiento, cifrado y errores sin revelar secretos."""
+"""Conexiones de IA de la institución: solo el administrador, cifradas y sin revelar secretos."""
 import json
 import tempfile
 from pathlib import Path
@@ -6,10 +6,9 @@ from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
 from django.test import Client, SimpleTestCase, override_settings
 from django.urls import reverse
-from django.contrib.sessions.models import Session
 from .tests import TestCase
-from .models import Usuario
-from .ia.configuracion import (CLAVE_SESION, leer_conexiones, usar_configuraciones, valor, _cifrador)
+from .models import ConfiguracionIA, Institucion, Usuario
+from .ia.configuracion import (leer_conexiones, proveedor_institucion, usar_configuraciones, valor, _cifrador)
 from .ia.forms_conexion import ConexionIAForm
 from .ia.proveedor import ErrorIA
 
@@ -50,8 +49,9 @@ class ConexionVistaTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
+        cls.admin = Usuario.objects.create_user(username='conexion-admin', rut='4-3', tipo_usuario='ADMIN')
         cls.docente = Usuario.objects.create_user(username='conexion-docente', rut='1-9', tipo_usuario='DOCENTE')
-        cls.otro = Usuario.objects.create_user(username='conexion-otro', rut='2-7', tipo_usuario='DOCENTE')
+        cls.alumno = Usuario.objects.create_user(username='conexion-alumno', rut='2-7', tipo_usuario='ALUMNO')
         cls.apoderado = Usuario.objects.create_user(username='conexion-apoderado', rut='3-5', tipo_usuario='APODERADO')
 
     def setUp(self):
@@ -59,115 +59,116 @@ class ConexionVistaTests(TestCase):
         self.config = override_settings(IA_CREDENCIALES_ARCHIVO=str(Path(self.temp.name) / 'secreto.key'))
         self.config.enable(); self.addCleanup(self.config.disable)
         self.client = Client(SERVER_NAME='localhost')
-        self.client.force_login(self.docente)
+        self.client.force_login(self.admin)
         self.url = reverse('configurar_conexion_ia', args=['qwen'])
-        self.datos = {'qwen-api_key': CLAVE, 'qwen-model': 'qwen-personal', 'qwen-base_url': URL}
+        self.datos = {'qwen-api_key': CLAVE, 'qwen-model': 'qwen-institucion', 'qwen-base_url': URL}
 
     def conectar(self, cliente=None):
         with mock.patch('colegio.ia.views_proveedores.generar', return_value={'estado': 'ok'}):
             return (cliente or self.client).post(self.url, self.datos)
 
-    def test_guarda_cifrada_y_nunca_devuelve_clave(self):
+    def test_guarda_cifrada_en_la_institucion_y_nunca_devuelve_clave(self):
         self.assertEqual(self.conectar().status_code, 302)
-        sesion = self.client.session
-        self.assertEqual(sesion['ia_proveedor'], 'qwen')
-        self.assertNotIn(CLAVE, json.dumps(sesion[CLAVE_SESION]))
-        registro_sesion = Session.objects.get(session_key=sesion.session_key)
-        self.assertNotIn(CLAVE, json.dumps(registro_sesion.get_decoded()))
+        registro = ConfiguracionIA.objects.get(institucion=self.institucion)
+        self.assertEqual(registro.proveedor, 'qwen')
+        self.assertEqual(registro.actualizado_por, self.admin)
+        self.assertNotIn(CLAVE, registro.conexiones)
+        self.assertEqual(leer_conexiones(self.institucion)['qwen']['api_key'], CLAVE)
+        self.assertNotIn('ia_conexiones', self.client.session)
         pagina = self.client.get(reverse('registro_ia'))
-        self.assertContains(pagina, 'Tu conexión personal')
-        self.assertContains(pagina, 'qwen-personal')
+        self.assertContains(pagina, 'Clave de la institución')
+        self.assertContains(pagina, 'qwen-institucion')
         self.assertNotContains(pagina, CLAVE)
         self.assertNotContains(pagina, 'servidor-qwen')
-        self.assertNotContains(pagina, 'value="' + CLAVE + '"')
 
     def test_error_no_guarda_ni_muestra_la_clave_y_mantiene_conexion_anterior(self):
         self.conectar()
-        previo = self.client.session[CLAVE_SESION]
+        previo = ConfiguracionIA.objects.get(institucion=self.institucion).conexiones
         self.datos['qwen-api_key'] = 'clave-erronea-nunca-mostrar'
         with mock.patch('colegio.ia.views_proveedores.generar', side_effect=RuntimeError(self.datos['qwen-api_key'])):
             respuesta = self.client.post(self.url, self.datos)
         self.assertEqual(respuesta.status_code, 400)
         self.assertNotContains(respuesta, self.datos['qwen-api_key'], status_code=400)
-        self.assertEqual(self.client.session[CLAVE_SESION], previo)
+        self.assertEqual(ConfiguracionIA.objects.get(institucion=self.institucion).conexiones, previo)
 
-    def test_api_usa_clave_y_modelo_personales_y_otro_usuario_usa_servidor(self):
+    def test_docentes_y_alumnos_usan_la_clave_de_la_institucion(self):
         self.conectar()
-        from .ia.configuracion import leer_conexiones
-        from types import SimpleNamespace
-        propias = leer_conexiones(SimpleNamespace(user=self.docente, session=self.client.session))
         respuesta = mock.Mock(status_code=200)
         respuesta.headers = {}
-        respuesta.iter_lines.return_value = ['data: '+json.dumps({'choices':[{'delta':{'content':'{"estado":"ok"}'}, 'finish_reason':'stop'}]}), 'data: [DONE]']
+        respuesta.iter_lines.return_value = ['data: ' + json.dumps({'choices': [{'delta': {'content': '{"estado":"ok"}'}, 'finish_reason': 'stop'}]}), 'data: [DONE]']
         cliente_http = mock.MagicMock(); cliente_http.stream.return_value.__enter__.return_value = respuesta
         from .ia.proveedor import generar
         from .ia.ejecucion import usar_proveedor
-        with usar_configuraciones(propias), usar_proveedor('qwen'), mock.patch('colegio.ia.qwen.httpx.Client', return_value=cliente_http):
+        institucion = self.docente.institucion
+        with usar_configuraciones(leer_conexiones(institucion)), usar_proveedor(proveedor_institucion(institucion)), \
+                mock.patch('colegio.ia.qwen.httpx.Client', return_value=cliente_http):
             generar('JSON', [], ejemplo={}, formato_json=True)
         llamada = cliente_http.stream.call_args
         self.assertEqual(llamada.kwargs['headers']['Authorization'], 'Bearer ' + CLAVE)
-        self.assertEqual(llamada.kwargs['json']['model'], 'qwen-personal')
-        otro = Client(); otro.force_login(self.otro)
-        pagina = otro.get(reverse('registro_ia'))
-        self.assertNotContains(pagina, 'qwen-personal')
+        self.assertEqual(llamada.kwargs['json']['model'], 'qwen-institucion')
         self.assertEqual(valor('qwen', 'api_key'), 'servidor-qwen')
 
-    def test_blob_copiado_no_sirve_en_otra_sesion_del_mismo_usuario(self):
+    def test_otra_institucion_no_comparte_la_clave(self):
         self.conectar()
-        otro = Client(); otro.force_login(self.docente)
-        sesion = otro.session; sesion[CLAVE_SESION] = self.client.session[CLAVE_SESION]; sesion.save()
-        pagina = otro.get(reverse('registro_ia'))
-        self.assertContains(pagina, 'Conexión personal caducada o no disponible')
+        otra = Institucion.objects.create(nombre='Otra escuela', slug='otra-escuela')
+        self.assertEqual(leer_conexiones(otra), {})
+        self.assertEqual(proveedor_institucion(otra), 'gemini')
+
+    def test_docente_alumno_y_apoderado_no_administran_la_ia(self):
+        for usuario in (self.docente, self.alumno, self.apoderado):
+            cliente = Client(SERVER_NAME='localhost'); cliente.force_login(usuario)
+            with mock.patch('colegio.ia.views_proveedores.generar') as api:
+                self.assertEqual(cliente.post(self.url, self.datos).status_code, 403)
+                self.assertEqual(cliente.post(reverse('seleccionar_proveedor_ia'), {'proveedor': 'qwen'}).status_code, 403)
+                self.assertEqual(cliente.get(reverse('registro_ia')).status_code, 302)
+            api.assert_not_called()
+        self.assertFalse(ConfiguracionIA.objects.exists())
+
+    def test_docente_no_puede_cambiar_el_proveedor_por_formulario_ni_sesion(self):
+        cliente = Client(SERVER_NAME='localhost'); cliente.force_login(self.docente)
+        sesion = cliente.session; sesion['ia_proveedor'] = 'qwen'; sesion.save()
+        respuesta = cliente.get(reverse('panel_docente'), {'proveedor': 'qwen'})
+        self.assertEqual(respuesta.wsgi_request.ia_proveedor, 'gemini')
+        respuesta = cliente.post(reverse('ia_crear_prueba'), {'proveedor': 'qwen'})
+        self.assertEqual(respuesta.wsgi_request.ia_proveedor, 'gemini')
 
     def test_caducada_bloquea_clave_sin_fallback_y_puede_restablecerse(self):
         self.conectar()
         with mock.patch('colegio.ia.configuracion._cifrador') as cifrador:
             from cryptography.fernet import InvalidToken
             cifrador.return_value.decrypt.side_effect = InvalidToken()
-            from types import SimpleNamespace
-            propias = leer_conexiones(SimpleNamespace(user=self.docente, session=self.client.session))
+            propias = leer_conexiones(self.institucion)
             with usar_configuraciones(propias):
                 self.assertEqual(valor('qwen', 'api_key'), '')
         self.assertEqual(self.client.post(self.url, {'accion': 'servidor'}).status_code, 302)
-        self.assertNotIn('qwen', self.client.session[CLAVE_SESION])
+        self.assertNotIn('qwen', leer_conexiones(self.institucion))
 
-    def test_sesion_cookies_no_admitida_y_ttl_real(self):
-        from cryptography.fernet import InvalidToken
+    def test_sesion_cookies_no_admitida(self):
         with override_settings(SESSION_ENGINE='django.contrib.sessions.backends.signed_cookies'):
-            with self.assertRaises(ValueError): _cifrador(crear=True)
-        cifrador = _cifrador(crear=True)
-        token = cifrador.encrypt_at_time(b'datos', current_time=100)
-        with self.assertRaises(InvalidToken):
-            cifrador.decrypt_at_time(token, ttl=28800, current_time=28901)
+            with self.assertRaises(ValueError):
+                _cifrador(crear=True)
 
-    def test_endpoint_y_csrf_y_rol_no_envian_clave_al_proveedor(self):
-        csrf = Client(enforce_csrf_checks=True); csrf.force_login(self.docente)
+    def test_endpoint_y_csrf_no_envian_clave_al_proveedor(self):
+        csrf = Client(enforce_csrf_checks=True); csrf.force_login(self.admin)
         with mock.patch('colegio.ia.views_proveedores.generar') as api:
             self.assertEqual(csrf.post(self.url, self.datos).status_code, 403)
             self.datos['qwen-base_url'] = 'https://example.com/compatible-mode/v1'
             self.assertEqual(self.client.post(self.url, self.datos).status_code, 400)
-            self.client.force_login(self.apoderado)
-            self.assertEqual(self.client.post(self.url, self.datos).status_code, 403)
         api.assert_not_called()
 
-    def test_gemini_personal_no_hereda_modelos_respaldo_del_servidor(self):
+    def test_gemini_no_hereda_modelos_respaldo_del_servidor(self):
         url = reverse('configurar_conexion_ia', args=['gemini'])
-        with mock.patch('colegio.ia.views_proveedores.generar', return_value={'estado':'ok'}):
-            self.assertEqual(self.client.post(url, {'gemini-api_key': CLAVE, 'gemini-model':'gemini-personal'}).status_code, 302)
-        from types import SimpleNamespace
-        configuracion = leer_conexiones(SimpleNamespace(user=self.docente, session=self.client.session))
+        with mock.patch('colegio.ia.views_proveedores.generar', return_value={'estado': 'ok'}):
+            self.assertEqual(self.client.post(url, {'gemini-api_key': CLAVE, 'gemini-model': 'gemini-institucion'}).status_code, 302)
+        configuracion = leer_conexiones(self.institucion)
         self.assertEqual(configuracion['gemini']['modelos_respaldo'], [])
         self.assertEqual(configuracion['gemini']['api_key'], CLAVE)
+        self.assertEqual(proveedor_institucion(self.institucion), 'gemini')
 
     @override_settings(ALLOWED_HOSTS=['edugestor.test'])
     def test_fuera_de_loopback_exige_https(self):
         with mock.patch('colegio.ia.views_proveedores.generar', return_value={'estado': 'ok'}) as api:
-            cliente = Client(SERVER_NAME='edugestor.test'); cliente.force_login(self.docente)
+            cliente = Client(SERVER_NAME='edugestor.test'); cliente.force_login(self.admin)
             self.assertEqual(cliente.post(self.url, self.datos).status_code, 403)
             api.assert_not_called()
             self.assertEqual(cliente.post(self.url, self.datos, secure=True).status_code, 302)
-
-    def test_logout_elimina_conexion_personal(self):
-        self.conectar()
-        self.client.logout()
-        self.assertNotIn(CLAVE_SESION, self.client.session)

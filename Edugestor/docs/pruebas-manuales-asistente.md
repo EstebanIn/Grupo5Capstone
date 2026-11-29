@@ -1,6 +1,6 @@
 # Pruebas del asistente con sus claves
 
-Las claves se introducen exclusivamente en **Registro de IA → Conexiones de IA**. No enviarlas por chat, capturas, archivos ni Git. Estas pruebas consumen la cuota de la cuenta seleccionada. La aprobación pedagógica sigue correspondiendo al docente.
+Las claves las introduce exclusivamente el administrador en **Panel de administración → Inteligencia artificial → Conexiones de IA**. No enviarlas por chat, capturas, archivos ni Git. Estas pruebas consumen la cuota de la cuenta seleccionada. La aprobación pedagógica sigue correspondiendo al docente.
 
 ## Preparación y comprobación
 
@@ -14,7 +14,7 @@ docker compose exec web python manage.py check
 
 El worker y web deben compartir la clave de cifrado y la carpeta privada. En esta rama, `docker-compose.yml` monta la misma carpeta de aplicación para ambos. El servicio beat limpia los trabajos interrumpidos y los archivos caducados. Los adjuntos se guardan cifrados temporalmente, se eliminan al terminar y no se envían por Redis.
 
-Entrar como docente, abrir Registro de IA, conectar **un proveedor** y elegir un modelo. Repetir después con el otro proveedor. La conexión queda cifrada en la sesión del servidor y caduca a las ocho horas. No cambiar de conexión ni cerrar sesión mientras espera un trabajo: se comprueba nuevamente al ejecutarlo. Ante una sesión caducada, volver a iniciar sesión y crear una nueva operación.
+Entrar como administrador, abrir **Inteligencia artificial**, conectar **un proveedor** y elegir un modelo; queda en uso para toda la institución. Después entrar como docente y generar. Para probar el otro proveedor, el administrador lo conecta o lo marca «Usar en la institución». No cambiar la configuración mientras un docente espera un trabajo: se comprueba nuevamente al ejecutarlo.
 
 ## Casos controlados
 

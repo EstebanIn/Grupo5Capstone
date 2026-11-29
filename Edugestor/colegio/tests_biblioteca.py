@@ -214,36 +214,38 @@ class BibliotecaFlujoTests(BibliotecaBase, AsistenteIATestBase):
     def test_pagina_y_busqueda_solo_cargas_propias(self):
         self.sincronizar()
         respuesta=self.client.get(reverse('ia_biblioteca'),{'q':'division','carga':self.carga.pk})
-        self.assertContains(respuesta,'página PDF 1'); self.assertContains(respuesta,'sin consumo de embeddings')
+        self.assertContains(respuesta,'página PDF 1')
         ajena=self.client.get(reverse('ia_biblioteca'),{'q':'division','carga':self.carga_ajena.pk})
         self.assertIsNone(ajena.context['carga']); self.assertEqual(ajena.context['resultados'],[])
 
-    def test_post_sync_no_api_y_descarga_limitada_al_propietario(self):
+    def test_admin_indexa_sin_api_y_exporta(self):
+        from .tasks import sincronizar_fuente
+        self.client.force_login(self.usuario_admin)
         with mock.patch.object(b,'localizar_pdf',return_value=self.fuente.descarga_url), \
              mock.patch.object(b,'descargar',return_value=(self.pdf,self.fuente.descarga_url)), \
-             mock.patch('colegio.ia.rag.crear_embeddings') as api:
-            respuesta=self.client.post(reverse('ia_biblioteca_actualizar',args=[self.fuente.pk]),{'idempotencia':uuid.uuid4()})
+             mock.patch('colegio.ia.rag.crear_embeddings') as api, \
+             mock.patch('colegio.tasks.sincronizar_fuente.apply_async',
+                        side_effect=lambda args, retry: sincronizar_fuente(*args)):
+            respuesta=self.client.post(reverse('panel_admin_biblioteca_revisar',args=[self.fuente.pk]),{'accion':'indexar'})
         self.assertEqual(respuesta.status_code,302); api.assert_not_called()
-        trabajo=TrabajoIA.objects.get(); self.assertEqual(trabajo.estado,'completado'); self.assertFalse(RegistroIA.objects.exists())
-        token=uuid.uuid4()
-        self.client.post(reverse('ia_biblioteca_exportar'),{'idempotencia':token})
-        self.client.post(reverse('ia_biblioteca_exportar'),{'idempotencia':token})
-        exportacion=TrabajoIA.objects.get(operacion='biblioteca_export')
-        self.assertEqual(exportacion.estado,'completado')
-        descarga=reverse('ia_trabajo_descargar',args=[exportacion.pk])
-        r=self.client.get(descarga); self.assertEqual(r['Content-Type'],'application/zip')
-        self.assertTrue(b''.join(r.streaming_content).startswith(b'PK'))
-        self.client.force_login(self.usuario_otro_docente)
-        self.assertEqual(self.client.get(descarga).status_code,404)
-        self.assertEqual(self.client.get(reverse('ia_trabajo_estado',args=[exportacion.pk])).status_code,404)
+        self.fuente.refresh_from_db(); self.assertEqual(self.fuente.estado,'disponible')
+        self.assertFalse(RegistroIA.objects.exists())
+        r=self.client.get(reverse('panel_admin_biblioteca_exportar'))
+        self.assertEqual(r['Content-Type'],'application/zip'); self.assertTrue(r.content.startswith(b'PK'))
 
-    def test_actualizar_requiere_post_docente_y_catalogo_aprobado(self):
-        url=reverse('ia_biblioteca_actualizar',args=[self.fuente.pk])
-        self.assertEqual(self.client.get(url).status_code,405)
-        self.fuente.aprobada=False; self.fuente.save()
-        self.assertEqual(self.client.post(url).status_code,404)
-        self.client.force_login(self.usuario_alumno)
+    def test_docente_y_alumno_no_indexan_ni_exportan(self):
+        for usuario in (self.usuario_docente, self.usuario_alumno):
+            self.client.force_login(usuario)
+            with mock.patch('colegio.tasks.sincronizar_fuente.apply_async') as encolar:
+                self.assertEqual(self.client.post(reverse('panel_admin_biblioteca_revisar',args=[self.fuente.pk]),
+                                                  {'accion':'indexar'}).status_code,302)
+                self.assertEqual(self.client.get(reverse('panel_admin_biblioteca_exportar')).status_code,302)
+            encolar.assert_not_called()
         self.assertEqual(self.client.get(reverse('ia_biblioteca')).status_code,302)
+        self.client.force_login(self.usuario_docente)
+        pagina=self.client.get(reverse('ia_biblioteca')).content.decode()
+        for texto in ('Comprobar e indexar','Vectores','Preparar descarga'):
+            self.assertNotIn(texto,pagina)
 
     def test_los_cuatro_modulos_consultan_el_mismo_corpus(self):
         from . import views_ia

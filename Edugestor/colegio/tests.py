@@ -1131,8 +1131,9 @@ class AislamientoInstitucionesTests(DjangoTestCase):
 
     def test_cada_modelo_filtra_por_la_institucion_activa(self):
         for modelo in self.modelos_institucionales():
-            if modelo in (SolicitudPostulacion, InstrumentoIA, CorreccionPrueba, apps.get_model('colegio','RegistroIA'), apps.get_model('colegio','TrabajoIA')):
-                continue  # el comando no genera postulaciones ni documentos de IA
+            if modelo in (SolicitudPostulacion, InstrumentoIA, CorreccionPrueba, apps.get_model('colegio','RegistroIA'), apps.get_model('colegio','TrabajoIA'),
+                          apps.get_model('colegio','ConfiguracionIA')):
+                continue  # el comando no genera postulaciones, documentos ni configuración de IA
             total = modelo.objects.count()
             with self.subTest(modelo=modelo.__name__), institucion_activa(self.chimbarongo):
                 visibles = modelo.objects.all()
@@ -1295,6 +1296,13 @@ class AsistenteIATestBase(TestCase):
             first_name="Josefa", last_name="Quiroz")
         self.alumno = self.usuario_alumno.alumno
         Matricula.objects.create(periodo=self.periodo, alumno=self.alumno, curso=self.curso)
+        self.usuario_admin = Usuario.objects.create_user(
+            username="admin_ia", password="x", rut="7.654.321-6", tipo_usuario="ADMIN")
+
+    def usar_proveedor_institucion(self, nombre):
+        """El administrador fija el proveedor de la institución (docentes y alumnos no lo eligen)."""
+        from .models import ConfiguracionIA
+        ConfiguracionIA.objects.update_or_create(institucion=self.institucion, defaults={'proveedor': nombre})
 
     def crear_prueba(self, cantidad=5):
         return self.client.post(reverse("ia_crear_prueba"), {

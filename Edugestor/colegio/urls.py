@@ -4,12 +4,12 @@ from . import views, views_ia
 from .ia import views_proveedores
 
 urlpatterns = [
-    path('panel/ia/proveedor/', views_proveedores.seleccionar_proveedor, name='seleccionar_proveedor_ia'),
-    path('panel/ia/conexion/<str:proveedor>/', views_proveedores.configurar_conexion, name='configurar_conexion_ia'),
-    path('panel/ia/modelos/<str:proveedor>/', views_proveedores.consultar_modelos, name='consultar_modelos_ia'),
-    path('panel/ia/indexar-qwen/', views_proveedores.indexar_qwen, name='indexar_qwen_ia'),
-    path('panel/ia/registro/', views_proveedores.registro_ia, name='registro_ia'),
-    path('panel/ia/registro/<int:pk>/', views_proveedores.registro_ia, name='detalle_registro_ia'),
+    path('panel/admin/ia/proveedor/', views_proveedores.seleccionar_proveedor, name='seleccionar_proveedor_ia'),
+    path('panel/admin/ia/conexion/<str:proveedor>/', views_proveedores.configurar_conexion, name='configurar_conexion_ia'),
+    path('panel/admin/ia/modelos/<str:proveedor>/', views_proveedores.consultar_modelos, name='consultar_modelos_ia'),
+    path('panel/admin/ia/indexar-qwen/', views_proveedores.indexar_qwen, name='indexar_qwen_ia'),
+    path('panel/admin/ia/', views_proveedores.registro_ia, name='registro_ia'),
+    path('panel/admin/ia/registro/<int:pk>/', views_proveedores.registro_ia, name='detalle_registro_ia'),
     path("", views.inicio, name="inicio"),
     path(
     "clientes/<slug:slug_colegio>/",
@@ -56,12 +56,11 @@ urlpatterns = [
 
     # Asistentes de IA
     path('panel/docente/asistente/biblioteca/', views_biblioteca.biblioteca_docente, name='ia_biblioteca'),
-    path('panel/docente/asistente/biblioteca/<int:pk>/actualizar/', views_biblioteca.actualizar, name='ia_biblioteca_actualizar'),
-    path('panel/docente/asistente/biblioteca/exportar/', views_biblioteca.exportar, name='ia_biblioteca_exportar'),
     path('panel/docente/asistente/biblioteca/proponer/', views_biblioteca.proponer, name='ia_biblioteca_proponer'),
-    path('panel/docente/asistente/biblioteca/vectores/', views_biblioteca.vectores, name='ia_biblioteca_vectores'),
     path('panel/admin/biblioteca/', views_biblioteca.admin_biblioteca, name='panel_admin_biblioteca'),
     path('panel/admin/biblioteca/<int:pk>/revisar/', views_biblioteca.admin_biblioteca_revisar, name='panel_admin_biblioteca_revisar'),
+    path('panel/admin/biblioteca/vectores/', views_biblioteca.admin_biblioteca_vectores, name='panel_admin_biblioteca_vectores'),
+    path('panel/admin/biblioteca/exportar/', views_biblioteca.admin_biblioteca_exportar, name='panel_admin_biblioteca_exportar'),
     path("panel/docente/asistente/trabajos/<uuid:pk>/", views_trabajos.trabajo, name="ia_trabajo"),
     path("panel/docente/asistente/trabajos/<uuid:pk>/estado/", views_trabajos.estado, name="ia_trabajo_estado"),
     path("panel/docente/asistente/trabajos/<uuid:pk>/descargar/", views_trabajos.descargar, name="ia_trabajo_descargar"),

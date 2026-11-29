@@ -146,12 +146,12 @@ def ejecutar(pk):
                 raise ErrorIA('La sesión o el acceso ya no están vigentes. Vuelve a iniciar sesión.')
             peticion.user = usuario
             local = trabajo.operacion in LOCALES
-            with usar_configuraciones({} if local else leer_conexiones(peticion)), usar_proveedor(trabajo.proveedor):
+            with usar_configuraciones({} if local else leer_conexiones(trabajo.institucion)), usar_proveedor(trabajo.proveedor):
                 if not local and (trabajo.proveedor not in ('gemini', 'qwen', 'simulado') or (
                     trabajo.proveedor == 'simulado' and settings.IA_PROVEEDOR != 'simulado')):
                     raise ErrorIA('El proveedor ya no está habilitado.')
                 if not local and huella_conexion(trabajo.proveedor) != trabajo.conexion_huella:
-                    raise ErrorIA('La conexión seleccionada cambió o caducó. Reconéctala y vuelve a intentar.')
+                    raise ErrorIA('El administrador cambió la configuración de IA mientras se procesaba. Vuelve a intentar.')
                 with (nullcontext() if local else registrar_operacion(usuario, trabajo.proveedor, trabajo.operacion)):
                     resultado, contenido, carga = _procesar(trabajo, usuario)
                 cambiar_etapa(trabajo, 'validando', 'Validando el resultado completo antes de guardarlo.')

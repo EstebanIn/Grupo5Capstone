@@ -1,4 +1,4 @@
-"""Conexiones personales cifradas en sesiones del servidor, nunca en cookies."""
+"""Conexiones de IA por institución, administradas por sus administradores y cifradas en la base de datos."""
 import json
 import os
 from contextlib import contextmanager
@@ -10,8 +10,6 @@ from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 
 PROVEEDORES = ('gemini', 'qwen')
-CLAVE_SESION = 'ia_conexiones'
-VIGENCIA = 8 * 60 * 60
 _configuraciones = ContextVar('ia_configuraciones', default=None)
 
 
@@ -47,51 +45,76 @@ def _cifrador(*, crear=False):
     return Fernet(ruta.read_bytes().strip())
 
 
+def _registro(institucion, *, crear=False):
+    from colegio.models import ConfiguracionIA
+    if institucion is None:
+        return None
+    if crear:
+        return ConfiguracionIA.objects.get_or_create(institucion=institucion)[0]
+    return ConfiguracionIA.objects.filter(institucion=institucion).first()
+
+
 @sensitive_variables()
-def guardar_conexion(request, proveedor, configuracion):
+def _descifrar(texto):
+    if not texto:
+        return {}
+    try:
+        datos = json.loads(_cifrador().decrypt(texto.encode('ascii')))
+    except (OSError, ValueError, TypeError, InvalidToken):
+        # Clave maestra cambiada o dato corrupto: no usar otra clave en silencio.
+        return {p: {'api_key': '', 'caducada': True} for p in PROVEEDORES}
+    return {p: c for p, c in datos.items() if p in PROVEEDORES and isinstance(c, dict)}
+
+
+@sensitive_variables()
+def leer_conexiones(institucion):
+    """Conexiones de la institución (solo los campos definidos; el resto sale del servidor)."""
+    registro = _registro(institucion)
+    return _descifrar(registro.conexiones) if registro else {}
+
+
+def proveedor_institucion(institucion):
+    """Proveedor fijado por el administrador o, si no eligió, el del servidor."""
+    registro = _registro(institucion)
+    return (registro.proveedor if registro and registro.proveedor else None) or settings.IA_PROVEEDOR
+
+
+@sensitive_variables()
+def guardar_conexion(institucion, proveedor, configuracion, usuario):
     if proveedor not in PROVEEDORES:
         raise ValueError('Proveedor no válido.')
-    if not request.session.session_key:
-        request.session.create()
-    datos = {'usuario': request.user.pk, 'sesion': request.session.session_key,
-             'proveedor': proveedor, 'configuracion': configuracion}
-    cifrado = _cifrador(crear=True).encrypt(json.dumps(datos).encode()).decode('ascii')
-    conexiones = dict(request.session.get(CLAVE_SESION, {}))
-    conexiones[proveedor] = cifrado
-    request.session[CLAVE_SESION] = conexiones
+    registro = _registro(institucion, crear=True)
+    conexiones = _descifrar(registro.conexiones)
+    conexiones[proveedor] = configuracion
+    registro.conexiones = _cifrador(crear=True).encrypt(json.dumps(conexiones).encode()).decode('ascii')
+    registro.actualizado_por = usuario
+    registro.save()
 
 
-@sensitive_variables()
-def leer_conexiones(request):
-    resultado = {}
-    for proveedor, cifrado in request.session.get(CLAVE_SESION, {}).items():
-        if proveedor not in PROVEEDORES:
-            continue
-        try:
-            datos = json.loads(_cifrador().decrypt(cifrado.encode('ascii'), ttl=VIGENCIA))
-            if (datos['usuario'] != request.user.pk or datos['sesion'] != request.session.session_key
-                    or datos['proveedor'] != proveedor):
-                raise ValueError
-            configuracion = datos['configuracion']
-            if not isinstance(configuracion, dict) or not configuracion.get('api_key'):
-                raise ValueError
-            resultado[proveedor] = configuracion
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, InvalidToken):
-            # No usar otra clave de facturación silenciosamente si caduca la personal.
-            resultado[proveedor] = {'api_key': '', 'caducada': True}
-    return resultado
-
-
-def quitar_conexion(request, proveedor):
-    conexiones = dict(request.session.get(CLAVE_SESION, {}))
+def quitar_conexion(institucion, proveedor, usuario):
+    registro = _registro(institucion)
+    if not registro:
+        return
+    conexiones = _descifrar(registro.conexiones)
     conexiones.pop(proveedor, None)
-    request.session[CLAVE_SESION] = conexiones
+    registro.conexiones = (_cifrador(crear=True).encrypt(json.dumps(conexiones).encode()).decode('ascii')
+                           if conexiones else '')
+    registro.actualizado_por = usuario
+    registro.save()
+
+
+def fijar_proveedor(institucion, proveedor, usuario):
+    if proveedor not in PROVEEDORES:
+        raise ValueError('Proveedor no válido.')
+    registro = _registro(institucion, crear=True)
+    registro.proveedor, registro.actualizado_por = proveedor, usuario
+    registro.save()
 
 
 def estado_publico(proveedor):
     personal = (_configuraciones.get() or {}).get(proveedor)
     return {'nombre': proveedor, 'titulo': 'Google · Gemini' if proveedor == 'gemini' else 'Alibaba Model Studio · Qwen',
-            'personal': personal is not None, 'caducada': bool(personal and personal.get('caducada')),
+            'personal': bool(personal and personal.get('api_key')), 'caducada': bool(personal and personal.get('caducada')),
             'configurado': bool(valor(proveedor, 'api_key')), 'modelo': valor(proveedor, 'model'),
             'embedding': getattr(settings, proveedor.upper() + '_EMBEDDING_MODEL'),
             'base_url': valor(proveedor, 'base_url') if proveedor == 'qwen' else '',

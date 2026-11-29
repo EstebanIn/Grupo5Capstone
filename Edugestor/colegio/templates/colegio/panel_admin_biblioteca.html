@@ -31,6 +31,25 @@
     <h2>Biblioteca curricular</h2>
     <p>Los docentes proponen fuentes oficiales de curriculumnacional.cl para sus cursos. Al aprobar una propuesta, el sistema descarga el PDF desde ese dominio y lo indexa con búsqueda textual local, sin consumir cuota de IA. Las fuentes aprobadas se comparten con todos los docentes y el tutor de esta instalación.</p>
 
+    <section id="cobertura">
+        <h3>Cobertura de los cursos</h3>
+        <p style="margin-bottom:10px;color:#4b5563">Asignaturas y niveles con docentes asignados. Sin fuente, el asistente no puede generar con el currículo para ese curso.</p>
+        {% if cobertura %}
+        <table>
+            <thead><tr><th>Asignatura y nivel</th><th>Cursos</th><th>Estado</th></tr></thead>
+            <tbody>{% for fila in cobertura %}
+            <tr><td><strong>{{ fila.asignatura }}</strong> · {{ fila.nivel_nombre }}</td><td>{{ fila.cursos|join:', ' }}</td>
+            <td>{% if fila.estado == 'lista' %}<span class="bib-estado disponible">Lista</span> <small>{{ fila.buscables }} fragmentos{% if fila.origen == 'anterior' %} · corpus anterior{% if not fila.qwen %}, faltan vectores Qwen{% endif %}{% endif %}</small>
+            {% elif fila.estado == 'indexando' %}<span class="bib-estado actualizando">Indexando…</span>
+            {% elif fila.estado == 'aprobada' %}<span class="bib-estado">Aprobada, sin indexar</span>
+            {% elif fila.estado == 'error' %}<span class="bib-estado error">Error al indexar</span> <small>{{ fila.fuente.mensaje }}</small>
+            {% elif fila.estado == 'propuesta' %}<span class="bib-estado">Propuesta pendiente</span>
+            {% else %}<span class="bib-estado error">Sin fuente</span>{% endif %}</td></tr>
+            {% endfor %}</tbody>
+        </table>
+        {% else %}<p class="vacio">No hay cursos con docentes asignados.</p>{% endif %}
+    </section>
+
     <section>
         <h3>Propuestas pendientes ({{ propuestas|length }})</h3>
         {% for f in propuestas %}
@@ -88,5 +107,26 @@
         </table>
     </section>
     {% endif %}
+
+    <section id="vectores">
+        <h3>Vectores (avanzado)</h3>
+        <p style="margin-bottom:10px;color:#4b5563;line-height:1.5">Método de búsqueda configurado: <strong>{% if metodo == 'textual' %}textual local, sin consumo de embeddings{% else %}vectorial{% endif %}</strong>. {% if automatica %}Las fuentes aprobadas se comprueban cada siete días.{% endif %} Los vectores solo se necesitan con búsqueda vectorial; cada lote <strong>consume cuota de embeddings</strong> de la clave de la institución y continúa donde quedó el anterior.</p>
+        <table>
+            <thead><tr><th>Proveedor</th><th>Fragmentos con vector</th><th>Modelo</th></tr></thead>
+            <tbody>{% for v in vectores %}<tr><td>{{ v.nombre }}</td><td>{{ v.listos }} de {{ v.total }}</td><td>{{ v.modelo|default:'sin modelo configurado' }}</td></tr>{% endfor %}</tbody>
+        </table>
+        <form method="post" action="{% url 'panel_admin_biblioteca_vectores' %}" class="bib-acciones" style="margin-top:12px;align-items:center">
+            {% csrf_token %}
+            <select name="proveedor" style="padding:8px;border-radius:8px;border:1px solid #d1d5db"><option value="qwen">Qwen</option><option value="gemini">Gemini</option></select>
+            <select name="maximo" style="padding:8px;border-radius:8px;border:1px solid #d1d5db">{% for n in opciones_vectores %}<option value="{{ n }}">{{ n }} fragmentos</option>{% endfor %}</select>
+            <button class="bib-boton secundario" type="submit">Crear lote de vectores</button>
+        </form>
+    </section>
+
+    <section>
+        <h3>Usar la biblioteca en otro equipo</h3>
+        <p style="margin-bottom:10px;color:#4b5563;line-height:1.5">Descarga un paquete con los originales públicos y sus índices compatibles, para importarlo en otra instalación. No incluye claves, cuentas ni documentos de docentes.</p>
+        {% if exportable %}<a class="bib-boton" href="{% url 'panel_admin_biblioteca_exportar' %}" style="display:inline-block;text-decoration:none">Descargar paquete de la biblioteca</a>{% else %}<p class="vacio">Primero aprueba e indexa una fuente.</p>{% endif %}
+    </section>
 </div>
 {% endblock %}

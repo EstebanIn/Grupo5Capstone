@@ -18,7 +18,8 @@ class MaterialContextoTests(AsistenteIATestBase):
         super().setUp()
         self.client.force_login(self.usuario_docente)
         self.url = reverse('ia_crear_material')
-        self.datos = {'proveedor': 'qwen', 'carga': self.carga.pk,
+        self.usar_proveedor_institucion('qwen')
+        self.datos = {'carga': self.carga.pk,
             'tema': 'multiplicaciones y divisiones', 'objetivo': 'Describir estrategias de cálculo', 'tipo': 'guia'}
 
     def fragmento(self, nivel=4):
@@ -83,7 +84,8 @@ class MaterialContextoTests(AsistenteIATestBase):
     def test_rag_gemini_tampoco_continua_si_no_recupera_fuentes(self):
         with mock.patch('colegio.ia.rag.buscar_fragmentos', return_value=[]), \
              mock.patch('colegio.ia.proveedor._generar_gemini') as generar:
-            self.client.post(self.url, {**self.datos, 'proveedor': 'gemini', 'contexto_curricular': 'curricular'})
+            self.usar_proveedor_institucion('gemini')
+            self.client.post(self.url, {**self.datos, 'contexto_curricular': 'curricular'})
         generar.assert_not_called()
         self.assertIn('No se recuperaron fuentes', TrabajoIA.objects.get().mensaje)
 

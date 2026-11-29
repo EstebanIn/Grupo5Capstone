@@ -12,6 +12,7 @@ class HorarioIATests(AsistenteIATestBase):
 
     def test_registro_usa_hora_estacional_y_fecha_local_sin_alterar_el_instante(self):
         r=RegistroIA.objects.create(usuario=self.usuario_docente,proveedor='qwen',operacion='Horario',estado='OK')
+        self.client.force_login(self.usuario_admin)
         casos=[(datetime(2026,11,12,14,30,tzinfo=utc.utc),'12/11/2026 11:30'),
                (datetime(2026,7,12,14,30,tzinfo=utc.utc),'12/07/2026 10:30'),
                (datetime(2026,11,13,2,30,tzinfo=utc.utc),'12/11/2026 23:30')]

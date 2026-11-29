@@ -6,7 +6,7 @@ Aplicación Django de gestión escolar. El alcance del piloto es **una instituci
 
 La rama incorpora web, PostgreSQL/pgvector, Redis, Celery worker y beat. Las operaciones docentes largas crean un `TrabajoIA` recuperable desde **Asistente → Operaciones recientes**. Mantener worker y beat activos. Crear respaldo antes de migrar una instalación con datos.
 
-La [guía de pruebas con sus claves](docs/pruebas-manuales-asistente.md) explica cómo verificar Gemini y Qwen desde Registro de IA sin compartir credenciales. La [preparación gratuita de Oracle y Cloudflare](deploy/README.md) requiere cuentas y VM propias; conservar la instalación local.
+La [guía de pruebas con sus claves](docs/pruebas-manuales-asistente.md) explica cómo verificar Gemini y Qwen desde el panel del administrador sin compartir credenciales. La [preparación gratuita de Oracle y Cloudflare](deploy/README.md) requiere cuentas y VM propias; conservar la instalación local.
 
 Pruebas, rúbricas y materiales consultan el corpus curricular por asignatura y nivel. En **Biblioteca curricular** cada docente ve qué cursos tienen fuentes listas y puede proponer fuentes oficiales de curriculumnacional.cl; un administrador las aprueba en su panel y se indexan automáticamente ([detalle](docs/biblioteca-curricular.md#gestión-desde-la-interfaz)). El tutor conserva su propio índice. Cada borrador muestra las fuentes realmente recuperadas; recuperar una referencia no acredita por sí solo la alineación con un OA. Un objetivo introducido libremente queda identificado como personalizado.
 
@@ -48,7 +48,7 @@ El comando imprime las cuentas creadas. Para la institución Instituto Chimbaron
 
 ## Proveedores de IA
 
-Desde **Registro de IA → Conexiones de IA** docentes y estudiantes pueden introducir una clave personal de Gemini o Qwen, el modelo de generación y, para Qwen, el endpoint de su región/workspace. **Guardar y comprobar clave** realiza una llamada JSON breve; solo guarda y selecciona la conexión si resulta correcta. **Usar Gemini/Qwen** también permite seleccionar una conexión existente desde esta página. No se cambia de proveedor ni de modelo cuando falla una conexión personal.
+La IA la administra solo el **administrador** de cada institución, en **Panel de administración → Inteligencia artificial**: elige el proveedor (Gemini o Qwen) que usarán todos sus docentes y alumnos, conecta la clave de la institución, el modelo de generación y, para Qwen, el endpoint de su región/workspace. **Guardar y comprobar clave** realiza una llamada JSON breve y solo guarda si resulta correcta; la clave queda cifrada en la base de datos (modelo `ConfiguracionIA`) y no se vuelve a mostrar. Si un proveedor no tiene clave de la institución se usa la del `.env`. Docentes y alumnos no ven claves, selector de proveedor ni registro: solo usan el asistente y el tutor.
 
 Las conexiones personales se guardan cifradas con Fernet en la sesión del servidor, vinculadas al usuario y a esa sesión. Caducan tras 8 horas; cerrar sesión las elimina de la sesión activa. Una conexión caducada o ilegible bloquea su clave hasta reconectarla o pulsar **Usar configuración del servidor**, para evitar consumir otra cuenta silenciosamente. Una clave nunca se devuelve en HTML, cookies ni logs. La comprobación consume cuota del proveedor; fuera de localhost se exige HTTPS.
 
@@ -100,7 +100,7 @@ Por defecto crea ambos vectores. `--solo-gemini` permite excluir Qwen explícita
 
 ## Registro de operaciones
 
-En **Registro de IA** cada usuario ve solo sus operaciones: proveedor/modelo, estado, duración, tamaño y huella de entradas, tipo/tamaño/huella de archivos, fuentes públicas recuperadas y lectura inicial de alternativas. No se guardan prompts completos, claves, adjuntos ni respuestas libres del modelo en ese registro. Los registros de lectura no sustituyen la revisión docente ni representan razonamiento interno.
+En la misma página el administrador ve el **uso de la IA** de todos los usuarios de su institución: usuario, operación, proveedor/modelo, estado, duración, tamaño y huella de entradas, tipo/tamaño/huella de archivos, fuentes públicas recuperadas y lectura inicial de alternativas. No se guardan prompts completos, claves, adjuntos ni respuestas libres del modelo en ese registro. Los registros de lectura no sustituyen la revisión docente ni representan razonamiento interno.
 
 La IA transcribe respuestas. El docente confirma o ajusta las marcas y el backend conserva el cálculo determinista de puntaje y nota.
 

@@ -10,14 +10,15 @@ from django.http import HttpResponseForbidden
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.cache import never_cache
-from .configuracion import (PROVEEDORES, estado_publico, guardar_conexion, quitar_conexion,
+from .configuracion import (PROVEEDORES, estado_publico, fijar_proveedor, guardar_conexion, quitar_conexion,
                             usar_configuraciones, valor)
 from .ejecucion import registrar_operacion, usar_proveedor
 from .forms_conexion import ConexionIAForm, ConsultaModelosForm
 from .proveedor import generar, ErrorIA
 
 def _permitido(user):
-    return user.tipo_usuario in ('DOCENTE','ALUMNO')
+    # La IA de la institución (proveedor, claves, índices y registro) la administra solo el administrador.
+    return user.tipo_usuario == 'ADMIN'
 
 
 def _conexion_segura(request):
@@ -34,8 +35,8 @@ def seleccionar_proveedor(request):
     if proveedor not in ('gemini','qwen'):
         messages.error(request,'Selecciona Gemini o Qwen.')
     else:
-        request.session['ia_proveedor'] = proveedor
-        messages.success(request,'Proveedor seleccionado: '+('Qwen' if proveedor=='qwen' else 'Gemini')+'. Se aplicará a las próximas operaciones.')
+        fijar_proveedor(request.institucion, proveedor, request.user)
+        messages.success(request,'Proveedor de la institución: '+('Qwen' if proveedor=='qwen' else 'Gemini')+'. Docentes y alumnos lo usarán en sus próximas operaciones.')
     destino=request.POST.get('next','')
     if not destino.startswith('/') or destino.startswith('//') or not url_has_allowed_host_and_scheme(destino,allowed_hosts={request.get_host()}):
         destino=reverse('registro_ia')
@@ -44,8 +45,8 @@ def seleccionar_proveedor(request):
 @login_required
 def registro_ia(request, pk=None):
     if not _permitido(request.user):
-        from django.http import HttpResponseForbidden
-        return HttpResponseForbidden()
+        from colegio.views import redireccionar_por_rol
+        return redireccionar_por_rol(request.user)
     return _mostrar_registro(request, pk=pk)
 
 
@@ -57,9 +58,12 @@ def _mostrar_registro(request, pk=None, formulario_error=None, proveedor_error=N
         estado['formulario'] = formulario_error if nombre == proveedor_error else ConexionIAForm(
             proveedor=nombre, prefix=nombre, initial={'model': estado['modelo'], 'base_url': estado['base_url']})
         conexiones.append(estado)
-    registros=RegistroIA.objects.filter(usuario=request.user)
+    # Operaciones de todos los usuarios de la institución (el queryset ya está acotado a ella).
+    registros=RegistroIA.objects.select_related('usuario')
+    if request.GET.get('usuario', '').isdigit():
+        registros = registros.filter(usuario_id=request.GET['usuario'])
     registro=get_object_or_404(registros,pk=pk) if pk else None
-    return render(request,'colegio/ia/registro.html',{'registros':registros[:50], 'registro':registro,'indices':estado_indices(),
+    return render(request,'colegio/panel_admin_ia.html',{'registros':registros[:100], 'registro':registro,'indices':estado_indices(),
         'conexiones': conexiones, 'qwen_configurado': conexiones[1]['configurado'],
         'gemini_configurado': conexiones[0]['configurado']}, status=status)
 
@@ -78,8 +82,8 @@ def configurar_conexion(request, proveedor):
     if not _conexion_segura(request):
         return HttpResponseForbidden('Usa HTTPS para configurar una conexión de IA.')
     if request.POST.get('accion') == 'servidor':
-        quitar_conexion(request, proveedor)
-        messages.success(request, 'Se quitó tu conexión personal. Se usará la configuración del servidor para ' + proveedor.title() + '.')
+        quitar_conexion(request.institucion, proveedor, request.user)
+        messages.success(request, 'Se quitó la clave de la institución. Se usará la configuración del servidor para ' + proveedor.title() + '.')
         return redirect(reverse('registro_ia') + '#conexiones-ia')
     formulario = ConexionIAForm(request.POST, proveedor=proveedor, prefix=proveedor)
     if formulario.is_valid():
@@ -96,15 +100,15 @@ def configurar_conexion(request, proveedor):
                 if not isinstance(respuesta, dict) or respuesta.get('estado') != 'ok':
                     raise ErrorIA('El modelo respondió, pero no completó la comprobación JSON. Revisa el modelo e intenta nuevamente.')
             configuracion['verificada'] = timezone.now().isoformat(timespec='seconds')
-            guardar_conexion(request, proveedor, configuracion)
+            guardar_conexion(request.institucion, proveedor, configuracion, request.user)
         except ErrorIA as error:
             formulario.add_error(None, str(error))
         except Exception:
             # Ni errores de almacenamiento ni SDK deben mostrar la clave o el cuerpo HTTP.
             formulario.add_error(None, 'No se pudo guardar la conexión de forma segura. Intenta nuevamente o consulta al administrador.')
         else:
-            request.session['ia_proveedor'] = proveedor
-            messages.success(request, proveedor.title() + ': conexión comprobada y seleccionada para tu sesión.')
+            fijar_proveedor(request.institucion, proveedor, request.user)
+            messages.success(request, proveedor.title() + ': conexión comprobada y en uso para toda la institución.')
             return redirect(reverse('registro_ia') + '#conexiones-ia')
     return _mostrar_registro(request, formulario_error=formulario, proveedor_error=proveedor, status=400)
 
@@ -116,11 +120,11 @@ def configurar_conexion(request, proveedor):
 def indexar_qwen(request):
     """Procesa un lote por solicitud, con la clave Qwen vigente en esta sesión."""
     from django.http import JsonResponse
-    # El índice es compartido y gasta cuota: los alumnos no pueden ejecutarlo.
-    if request.user.tipo_usuario != 'DOCENTE' or not _conexion_segura(request):
+    # El índice es compartido y gasta cuota: solo el administrador puede ejecutarlo.
+    if not _permitido(request.user) or not _conexion_segura(request):
         return JsonResponse({'error': 'No tienes acceso o se requiere HTTPS.'}, status=403)
     if not valor('qwen', 'api_key'):
-        return JsonResponse({'error': 'Primero conecta tu clave de Qwen en «Conexiones de IA».'}, status=400)
+        return JsonResponse({'error': 'Primero conecta la clave de Qwen de la institución en «Conexiones de IA».'}, status=400)
     try:
         with bloqueo_indexacion():
             estado = reindexar_qwen(max_lotes=1)
