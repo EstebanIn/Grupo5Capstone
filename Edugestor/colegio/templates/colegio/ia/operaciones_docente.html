@@ -9,9 +9,9 @@
     <div class="ia-seccion"><h2>Actividad del asistente</h2></div>
     {% if pagina %}
     <div class="ia-tabla-scroll" tabindex="0" role="region" aria-label="Operaciones recientes">
-        <table class="ia-tabla ia-tabla-compacta"><thead><tr><th scope="col">Operación</th><th scope="col">Proveedor</th><th scope="col">Fecha</th><th scope="col">Estado</th></tr></thead><tbody>
+        <table class="ia-tabla ia-tabla-compacta"><thead><tr><th scope="col">Operación</th><th scope="col">Fecha</th><th scope="col">Estado</th></tr></thead><tbody>
         {% for t in pagina %}
-            <tr><td><a href="{% url 'ia_trabajo' t.pk %}">{{ t.operacion|title }}</a></td><td>{{ t.proveedor|title }}{% if t.modelo and t.modelo != t.proveedor %} <small>{{ t.modelo }}</small>{% endif %}</td><td>{{ t.creado|timezone:'America/Santiago'|date:'d/m/Y H:i' }}</td><td><span class="ia-estado {{ t.estado }}">{{ t.get_estado_display }}</span></td></tr>
+            <tr><td><a href="{% url 'ia_trabajo' t.pk %}">{{ t.operacion|title }}</a></td><td>{{ t.creado|timezone:'America/Santiago'|date:'d/m/Y H:i' }}</td><td><span class="ia-estado {{ t.estado }}">{{ t.get_estado_display }}</span></td></tr>
         {% endfor %}
         </tbody></table>
     </div>

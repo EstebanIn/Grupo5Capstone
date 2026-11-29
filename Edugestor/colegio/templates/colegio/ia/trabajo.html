@@ -6,7 +6,7 @@
 {% block contenido %}
 <a class="ia-volver" href="{% url 'asistente_docente' %}">← Asistente IA</a>
 <header class="ia-encabezado"><h1>{% if trabajo.operacion == 'revision' %}Revisión de calidad{% elif trabajo.operacion == 'mejora' %}Versión mejorada de la prueba{% else %}Estado de la operación{% endif %}</h1>
-<p>{{ trabajo.proveedor|title }} · {{ trabajo.modelo }}. Puedes volver a esta pantalla desde el asistente.</p></header>
+<p>Puedes volver a esta pantalla desde el asistente.</p></header>
 <section class="ia-panel" data-trabajo="{% url 'ia_trabajo_estado' trabajo.pk %}" data-etapa="{{ trabajo.estado }}">
   <p id="trabajo-etapa" class="ia-estado-trabajo" role="status">{{ trabajo.get_estado_display }}</p>
   <ol class="ia-etapas" aria-label="Etapas del trabajo">

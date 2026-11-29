@@ -846,3 +846,31 @@ class RegistroIA(ModeloInstitucional):
     class Meta:
         ordering = ['-fecha', '-pk']
         indexes = [models.Index(fields=['usuario','-fecha'], name='registro_ia_usuario_fecha')]
+
+
+class ConfiguracionIA(models.Model):
+    """
+    Inteligencia artificial de una institución, administrada solo por sus
+    administradores. Docentes y alumnos usan esta configuración sin ver claves
+    ni elegir proveedor.
+
+    conexiones guarda, cifrado con Fernet, un JSON {proveedor: {api_key, model,
+    base_url, verificada}}. Si un proveedor no tiene clave propia se usa la del
+    servidor (.env).
+    """
+    PROVEEDOR_CHOICES = [('gemini', 'Gemini'), ('qwen', 'Qwen')]
+
+    institucion = models.OneToOneField(Institucion, on_delete=models.CASCADE, related_name='configuracion_ia')
+    proveedor = models.CharField(max_length=20, choices=PROVEEDOR_CHOICES, blank=True,
+                                 help_text='Vacío: el proveedor predeterminado del servidor.')
+    conexiones = models.TextField(blank=True)
+    actualizado_por = models.ForeignKey('Usuario', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    actualizado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'configuración de IA'
+        verbose_name_plural = 'configuraciones de IA'
+
+    def __str__(self):
+        return f'IA · {self.institucion}'
+

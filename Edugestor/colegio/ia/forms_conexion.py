@@ -19,7 +19,7 @@ def validar_endpoint(url):
 
 class ConexionIAForm(forms.Form):
     api_key = forms.CharField(label='Clave API', max_length=2048, strip=True,
-        widget=forms.PasswordInput(render_value=False, attrs={'autocomplete': 'new-password', 'placeholder': 'Pega tu clave API', 'spellcheck': 'false'}))
+        widget=forms.PasswordInput(render_value=False, attrs={'autocomplete': 'new-password', 'placeholder': 'Pega la clave API de la institución', 'spellcheck': 'false'}))
     model = forms.RegexField(label='Modelo de generación', regex=r'^[a-zA-Z0-9._:-]{1,160}$', max_length=160, widget=forms.Select,
         error_messages={'invalid': 'Usa el identificador del modelo, sin espacios.'})
     base_url = forms.URLField(label='Base URL compatible con OpenAI', required=False, max_length=300,

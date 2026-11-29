@@ -1,4 +1,3 @@
-import uuid
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -8,10 +7,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from .models import FuenteBiblioteca, DocumentoCurricular, FragmentoCurricular
+from .models import CargaAcademica, FuenteBiblioteca, DocumentoCurricular, FragmentoCurricular
 from .views_ia import solo_rol, _contexto_base
 from .ia import biblioteca, biblioteca_gestion as gestion, dominio
-from .ia.trabajos import crear_trabajo, respuesta_trabajo
 from .ia.proveedor import ErrorIA
 
 OPCIONES_VECTORES = (25, 50, 100)
@@ -20,48 +18,21 @@ OPCIONES_VECTORES = (25, 50, 100)
 @solo_rol('DOCENTE')
 @never_cache
 def biblioteca_docente(request):
+    """
+    Vista del docente: qué cursos tienen fuentes, consulta del texto y propuestas.
+    Indexar, vectores y exportar los gestiona el administrador.
+    """
     biblioteca.limpiar_interrumpidas()
     cargas = dominio.cargas_docente(request.user.docente)
     carga = cargas.filter(pk=request.GET.get('carga')).first() if request.GET.get('carga', '').isdigit() else cargas.first()
     consulta = request.GET.get('q', '').strip()[:500]
     resultados = biblioteca.buscar_texto(consulta=consulta, asignatura=carga.asignatura.nombre_asignatura,
         ciclo=carga.curso.ciclo, nivel=carga.curso.nivel) if consulta and carga else []
-    fuentes = []
-    for f in FuenteBiblioteca.objects.filter(aprobada=True):
-        documentos = list(f.documentos.filter(activo=True))
-        buscables = len(biblioteca.filas_buscables(FragmentoCurricular.objects.filter(
-            documento__activo=True, documento__fuente_biblioteca=f).select_related('documento')))
-        fuentes.append({'fuente': f, 'documentos': documentos,
-            'fragmentos': sum(d.fragmentos.count() for d in documentos), 'buscables': buscables, 'token': uuid.uuid4()})
     proponer = cargas.filter(pk=request.GET.get('proponer')).first() if request.GET.get('proponer', '').isdigit() else None
     return render(request, 'colegio/ia/biblioteca.html', _contexto_base(request,
-        fuentes=fuentes, cargas=cargas, carga=carga, consulta=consulta, resultados=resultados,
-        metodo=settings.BIBLIOTECA_BUSQUEDA, automatica=settings.BIBLIOTECA_AUTOMATICA,
-        exportable=DocumentoCurricular.objects.filter(activo=True, fuente_biblioteca__aprobada=True).exists(),
-        idempotencia=uuid.uuid4(),
+        cargas=cargas, carga=carga, consulta=consulta, resultados=resultados,
         cobertura=gestion.cobertura_docente(cargas), carga_propuesta=proponer,
-        mis_propuestas=FuenteBiblioteca.objects.filter(propuesta_por=request.user).order_by('-propuesta_fecha')[:10],
-        vectores=gestion.estado_vectores(), opciones_vectores=OPCIONES_VECTORES,
-        token_vectores=uuid.uuid4()))
-
-
-@solo_rol('DOCENTE')
-@require_POST
-def actualizar(request, pk):
-    fuente = get_object_or_404(FuenteBiblioteca, pk=pk, aprobada=True)
-    try:
-        return respuesta_trabajo(request, crear_trabajo(request, 'biblioteca_sync', {'fuente': fuente.pk}))
-    except ErrorIA as error:
-        return HttpResponse(str(error), status=400)
-
-
-@solo_rol('DOCENTE')
-@require_POST
-def exportar(request):
-    try:
-        return respuesta_trabajo(request, crear_trabajo(request, 'biblioteca_export', {}))
-    except ErrorIA as error:
-        return HttpResponse(str(error), status=400)
+        mis_propuestas=FuenteBiblioteca.objects.filter(propuesta_por=request.user).order_by('-propuesta_fecha')[:10]))
 
 
 @solo_rol('DOCENTE')
@@ -82,26 +53,6 @@ def proponer(request):
     messages.success(request, f'Propuesta enviada: «{fuente.titulo}». Un administrador la revisará; '
                               'al aprobarla se descargará e indexará automáticamente.')
     return redirect(f"{_url('ia_biblioteca')}#mis-propuestas")
-
-
-@solo_rol('DOCENTE')
-@require_POST
-def vectores(request):
-    """Lote explícito de embeddings con el proveedor seleccionado (consume cuota)."""
-    if request.ia_proveedor not in ('gemini', 'qwen'):
-        messages.error(request, 'Selecciona Qwen o Gemini en «Proveedor de IA» para crear vectores.')
-        return redirect('ia_biblioteca')
-    try:
-        maximo = int(request.POST.get('maximo', OPCIONES_VECTORES[0]))
-    except ValueError:
-        maximo = OPCIONES_VECTORES[0]
-    if maximo not in OPCIONES_VECTORES:
-        maximo = OPCIONES_VECTORES[0]
-    try:
-        return respuesta_trabajo(request, crear_trabajo(request, 'biblioteca_vectores', {'maximo': maximo}))
-    except ErrorIA as error:
-        messages.error(request, str(error))
-        return redirect('ia_biblioteca')
 
 
 def _url(nombre):
@@ -129,7 +80,54 @@ def admin_biblioteca(request):
                            documento__activo=True, documento__fuente_biblioteca=f).count()}
                       for f in fuentes.filter(aprobada=True)],
         'rechazadas': fuentes.filter(estado=FuenteBiblioteca.ESTADO_RECHAZADA).order_by('-revisada_fecha')[:20],
+        'cobertura': gestion.cobertura_docente(CargaAcademica.objects.all()),
+        'vectores': gestion.estado_vectores(), 'opciones_vectores': OPCIONES_VECTORES,
+        'metodo': settings.BIBLIOTECA_BUSQUEDA, 'automatica': settings.BIBLIOTECA_AUTOMATICA,
+        'exportable': DocumentoCurricular.objects.filter(activo=True, fuente_biblioteca__aprobada=True).exists(),
     })
+
+
+@login_required
+@require_POST
+def admin_biblioteca_vectores(request):
+    """Lote explícito de embeddings con el proveedor de la institución (consume cuota)."""
+    if not _es_admin(request.user):
+        from .views import redireccionar_por_rol
+        return redireccionar_por_rol(request.user)
+    proveedor = request.POST.get('proveedor')
+    if proveedor not in ('gemini', 'qwen'):
+        messages.error(request, 'Elige Qwen o Gemini para crear vectores.')
+        return redirect('panel_admin_biblioteca')
+    try:
+        maximo = int(request.POST.get('maximo', OPCIONES_VECTORES[0]))
+    except ValueError:
+        maximo = OPCIONES_VECTORES[0]
+    maximo = maximo if maximo in OPCIONES_VECTORES else OPCIONES_VECTORES[0]
+    from .tasks import indexar_vectores_biblioteca
+    try:
+        indexar_vectores_biblioteca.apply_async(args=[request.institucion.pk, request.user.pk, proveedor, maximo], retry=False)
+    except Exception:
+        messages.error(request, 'No se pudo conectar con la cola de tareas. Revisa que el worker esté activo.')
+    else:
+        messages.success(request, f'Lote de {maximo} vectores {proveedor.title()} en cola. Recarga en unos minutos para ver el avance.')
+    return redirect(_url('panel_admin_biblioteca') + '#vectores')
+
+
+@login_required
+def admin_biblioteca_exportar(request):
+    """Paquete portable con los originales públicos y sus índices; sin claves ni datos de docentes."""
+    if not _es_admin(request.user):
+        from .views import redireccionar_por_rol
+        return redireccionar_por_rol(request.user)
+    from .ia import biblioteca_paquetes
+    try:
+        datos = biblioteca_paquetes.exportar()
+    except ErrorIA as error:
+        messages.error(request, str(error))
+        return redirect('panel_admin_biblioteca')
+    respuesta = HttpResponse(datos, content_type='application/zip')
+    respuesta['Content-Disposition'] = 'attachment; filename="biblioteca-curricular.zip"'
+    return respuesta
 
 
 @login_required
@@ -168,5 +166,5 @@ def _encolar_sincronizacion(request, fuente):
     try:
         sincronizar_fuente.apply_async(args=[fuente.pk], retry=False)
     except Exception:
-        messages.warning(request, 'No se pudo conectar con la cola. Un docente puede pulsar '
-                                  '«Comprobar e indexar fuente» en su Biblioteca curricular.')
+        messages.warning(request, 'No se pudo conectar con la cola de tareas. Revisa que el worker esté activo '
+                                  'y pulsa «Volver a indexar».')

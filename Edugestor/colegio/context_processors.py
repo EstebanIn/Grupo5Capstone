@@ -21,5 +21,5 @@ def docente_jefatura(request):
 def proveedor_ia(request):
     from django.conf import settings
     from .ia.configuracion import valor
-    nombre = getattr(request, 'ia_proveedor', request.session.get('ia_proveedor', settings.IA_PROVEEDOR))
+    nombre = getattr(request, 'ia_proveedor', settings.IA_PROVEEDOR)
     return {'ia_proveedor': nombre, 'ia_modelo': valor(nombre, 'model') or nombre}

@@ -26,6 +26,25 @@ def sincronizar_fuente(pk):
 
 
 @shared_task(ignore_result=True)
+def indexar_vectores_biblioteca(institucion_id, usuario_id, proveedor, maximo):
+    """Lote de embeddings pedido por un administrador, con la conexión de su institución."""
+    from .models import Institucion, Usuario
+    from .tenancy import institucion_activa
+    from .ia.biblioteca import indexar_vectores
+    from .ia.configuracion import leer_conexiones, usar_configuraciones
+    from .ia.ejecucion import registrar_operacion, usar_proveedor
+    from .ia.proveedor import ErrorIA
+    institucion = Institucion.objects.get(pk=institucion_id)
+    usuario = Usuario.objects.get(pk=usuario_id, tipo_usuario='ADMIN')
+    with institucion_activa(institucion), usar_configuraciones(leer_conexiones(institucion)), usar_proveedor(proveedor):
+        try:
+            with registrar_operacion(usuario, proveedor, 'Vectores de la biblioteca'):
+                indexar_vectores(proveedor, maximo=maximo)
+        except ErrorIA:
+            pass  # El error queda en el registro de IA de la institución.
+
+
+@shared_task(ignore_result=True)
 def actualizar_biblioteca():
     from django.conf import settings
     from django.db.models import Q
