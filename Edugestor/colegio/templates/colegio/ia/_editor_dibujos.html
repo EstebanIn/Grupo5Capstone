@@ -1,0 +1,12 @@
+{% load ia_figuras %}{# Dibujos de una pregunta en el editor. Variables: i (índice del campo), pregunta. #}
+{% with datos=pregunta|datos_figuras %}{% if datos %}
+<input type="hidden" name="p{{ i }}_dibujos" value="{{ datos }}">
+<div class="ia-dibujos-editor">
+    <p class="ayuda"><strong>Dibujos de la pregunta</strong> (los dibuja el sistema; se imprimen en ambas versiones).</p>
+    {% figuras_pregunta pregunta 'docente' %}
+    {% if pregunta.dibujos_alternativas %}<p class="ayuda">Las alternativas A a D se muestran como dibujos en la prueba.</p>{% endif %}
+    {% if pregunta.cuadriculas %}<p class="ayuda">Cuadrículas para responder: {% for c in pregunta.cuadriculas %}{{ c.rotulo|default:'sin rótulo' }} ({{ c.columnas }} × {{ c.filas }}){% if not forloop.last %}, {% endif %}{% endfor %}{% if pregunta.escala %} · Escala: {{ pregunta.escala }}{% endif %}.</p>{% endif %}
+    <label class="ia-eliminar"><input type="checkbox" name="p{{ i }}_quitar_dibujos"> Quitar dibujos de esta pregunta</label>
+</div>
+{% endif %}{% endwith %}
+{% if pregunta|figura_pendiente %}<p class="ia-aviso">Esta pregunta describe un dibujo entre corchetes que no se generó. Regenera la pregunta o reescríbela para que se pueda responder sin dibujo.</p>{% endif %}

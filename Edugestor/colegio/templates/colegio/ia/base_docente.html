@@ -1,7 +1,7 @@
 {% load static %}<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{% block titulo %}Asistente docente{% endblock %} | EduGestor</title>
-<link rel="stylesheet" href="{% static 'css/docente.css' %}"><link rel="stylesheet" href="{% static 'css/ia.css' %}?v=oa-1">
+<link rel="stylesheet" href="{% static 'css/docente.css' %}"><link rel="stylesheet" href="{% static 'css/ia.css' %}?v=figuras-1">
 <link rel="stylesheet" href="{% static 'css/ia_institucional.css' %}?v=panel-docente-5">{% include 'colegio/ia/_visuales_css.html' %}{% block extra_css %}{% endblock %}<link rel="stylesheet" href="{% static 'css/base.css' %}?v=fase3"></head><body class="ia-docente">
 <aside class="sidebar"><div class="logo">EduGestor</div>{% include 'colegio/docente_menu.html' %}</aside>
 <main class="main">{% block cabecera %}<header class="ia-marca ia-no-imprimir"><div><span class="ia-eyebrow">Asistente IA</span><strong>{{ request.institucion.nombre }}</strong></div></header>{% endblock %}

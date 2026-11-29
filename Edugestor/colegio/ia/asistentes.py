@@ -119,6 +119,26 @@ Preguntas de desarrollo (tipo "desarrollo"):
 - En "desarrollo_esperado" escribe los pasos o argumentos esperados, numerados.
 - En "resultado" escribe el resultado final (con unidad si corresponde) o la conclusión esperada.
 - Cada criterio tiene un descriptor de lo que se considera logrado y qué merece puntaje parcial.
+- El "nombre" de un criterio no lleva número de pregunta ("Dibujos de las vistas", no "P5 · ...").
+Figuras (solo cuando la pregunta necesita un dibujo para poder responderse):
+- No describas dibujos entre corchetes ni escribas "[Figura: ...]": el estudiante no podría verlos.
+  Agrega a la pregunta "figuras", una lista de hasta 3 dibujos que el sistema dibuja:
+  {"tipo": "cubos", "alturas": [[int, ...], ...]} construcción con cubos iguales, escrita como un
+    plano visto desde arriba: cada lista es una fila de la mesa; la primera es la del fondo y la última
+    la más cercana al frente; cada número dice cuántos cubos hay apilados en esa posición, de
+    izquierda a derecha (0 = vacío). Máximo 4 filas, 4 columnas y 5 cubos de alto. El sistema marca el frente.
+  {"tipo": "vistas", "vistas": [{"rotulo": str, "celdas": [str, ...]}], "escala": str opcional}
+    dibujos planos en cuadrícula (por ejemplo, vistas dadas): cada texto de "celdas" es una fila,
+    de arriba hacia abajo, con "#" para un cuadrado pintado y "." para uno vacío. Máximo 4 dibujos de 6 × 6.
+  {"tipo": "cuerpo", "forma": "caja" | "cubo" | "prisma_triangular" | "cilindro" | "cono" | "piramide" | "esfera",
+    "medidas": {"largo": str, "ancho": str, "alto": str}} un cuerpo con sus medidas rotuladas ("24 cm").
+- Si en selección múltiple las alternativas son dibujos, agrega "dibujos_alternativas": 4 dibujos
+  en formato "celdas", en el mismo orden que "alternativas". En ese caso cada alternativa puede ser
+  "" o un texto muy breve que no revele la respuesta.
+- Si el estudiante debe dibujar en una pregunta de desarrollo, agrega "cuadriculas": hasta 3
+  {"rotulo": str, "columnas": int (2 a 10), "filas": int (2 a 10)} y, si corresponde,
+  "escala": "1 cuadradito = 6 cm". El enunciado nombra solo las cuadrículas que pediste ahí.
+- Verifica que el dibujo coincida con el enunciado, la clave y el resultado esperado.
 Responde SOLO con JSON con esta forma:
 {"titulo": str, "instrucciones": str,
  "preguntas": [
@@ -128,6 +148,7 @@ Responde SOLO con JSON con esta forma:
     "resultado": str, "explicacion": str,
     "criterios": [{"clave": "desarrollo" | "formula" | "resultado", "nombre": str,
                    "puntaje_maximo": int, "descriptor": str}]}]}
+("figuras", "dibujos_alternativas", "cuadriculas" y "escala" son opcionales.)
 Las preguntas de selección van primero y las de desarrollo al final.
 """
 
@@ -175,24 +196,28 @@ def ordenar_alternativas(preguntas, azar=None):
     """
     import random
     azar = azar or random.SystemRandom()
+    def aplicar(pregunta, orden):
+        # Los dibujos de las alternativas se mueven junto con su texto.
+        pregunta["alternativas"] = [pregunta["alternativas"][i] for i in orden]
+        if pregunta.get("dibujos_alternativas"):
+            pregunta["dibujos_alternativas"] = [pregunta["dibujos_alternativas"][i] for i in orden]
+        pregunta["correcta"] = orden.index(pregunta["correcta"])
+
     seleccion = [p for p in preguntas if not es_desarrollo(p)]
     textuales = []
     for pregunta in seleccion:
-        correcta = pregunta["alternativas"][pregunta["correcta"]]
         valores = [_valor_numerico(a) for a in pregunta["alternativas"]]
         if all(v is not None for v in valores) and len(set(valores)) == 4:
-            orden = sorted(range(4), key=lambda i: valores[i])
-            pregunta["alternativas"] = [pregunta["alternativas"][i] for i in orden]
-            pregunta["correcta"] = orden.index(pregunta["correcta"])
+            aplicar(pregunta, sorted(range(4), key=lambda i: valores[i]))
         else:
-            textuales.append((pregunta, correcta))
+            textuales.append(pregunta)
     posiciones = [i % 4 for i in range(len(textuales))]
     azar.shuffle(posiciones)
-    for (pregunta, correcta), destino in zip(textuales, posiciones):
-        distractores = [a for i, a in enumerate(pregunta["alternativas"]) if i != pregunta["correcta"]]
+    for pregunta, destino in zip(textuales, posiciones):
+        distractores = [i for i in range(4) if i != pregunta["correcta"]]
         azar.shuffle(distractores)
-        distractores.insert(destino, correcta)
-        pregunta["alternativas"], pregunta["correcta"] = distractores, destino
+        distractores.insert(destino, pregunta["correcta"])
+        aplicar(pregunta, distractores)
     return preguntas
 
 
@@ -278,6 +303,9 @@ def crear_prueba(contexto, objetivo, tema, cantidad, dificultad, *, fragmentos=N
     return resultado
 
 
+from .figuras_prueba import completar_pregunta, sin_numero_pregunta, validar_dibujos_alternativas  # noqa: E402
+
+
 def _validar_criterios(criterios):
     """Normaliza los criterios de una pregunta de desarrollo (1 a 3, claves únicas)."""
     normalizados, vistas = [], set()
@@ -287,7 +315,7 @@ def _validar_criterios(criterios):
         clave = str(criterio.get("clave") or "").strip().lower()
         if clave not in CLAVES_DESARROLLO:
             clave = CLAVES_DESARROLLO[indice] if indice < len(CLAVES_DESARROLLO) else ""
-        nombre = str(criterio.get("nombre") or "").strip()[:80]
+        nombre = sin_numero_pregunta(str(criterio.get("nombre") or "").strip())[:80]
         puntaje = int(criterio.get("puntaje_maximo"))
         if not clave or clave in vistas or not nombre or not 1 <= puntaje <= MAX_PUNTAJE_CRITERIO:
             raise ValueError
@@ -306,7 +334,7 @@ def validar_pregunta(pregunta):
         raise ValueError
     if es_desarrollo(pregunta):
         criterios = _validar_criterios(pregunta.get("criterios"))
-        return {
+        return completar_pregunta({
             "tipo": TIPO_DESARROLLO,
             "enunciado": enunciado,
             "formula": str(pregunta.get("formula") or "").strip(),
@@ -315,20 +343,22 @@ def validar_pregunta(pregunta):
             "explicacion": str(pregunta.get("explicacion") or "").strip(),
             "criterios": criterios,
             "puntaje": sum(c["puntaje_maximo"] for c in criterios),
-        }
+        }, pregunta)
     alternativas = [str(a).strip() for a in pregunta["alternativas"]]
-    if len(alternativas) != 4 or not all(alternativas):
+    # Con dibujos, la alternativa puede no tener texto: el dibujo es la respuesta.
+    con_dibujos = bool(validar_dibujos_alternativas(pregunta.get("dibujos_alternativas")))
+    if len(alternativas) != 4 or not (con_dibujos or all(alternativas)):
         raise ValueError
     correcta = int(pregunta["correcta"])
     if not 0 <= correcta <= 3:
         raise ValueError
-    return {
+    return completar_pregunta({
         "tipo": TIPO_SELECCION,
         "enunciado": enunciado,
         "alternativas": alternativas,
         "correcta": correcta,
         "explicacion": str(pregunta.get("explicacion", "")).strip(),
-    }
+    }, pregunta)
 
 
 def validar_prueba(datos):
@@ -609,8 +639,11 @@ Reglas:
 - Desarrollo: como máximo 3 criterios con clave "desarrollo", "formula" y "resultado".
   Puedes renombrarlos (por ejemplo "Operación o propiedad usada") y redistribuir puntos,
   pero mantén el puntaje total de la pregunta. Actualiza formula, desarrollo_esperado y resultado.
-- No puedes insertar imágenes. Si una observación pide una figura, escribe al final del
-  enunciado una descripción precisa entre corchetes: [Figura: ...].
+- No escribas descripciones de dibujos entre corchetes. Si una observación pide una figura,
+  agrega o corrige "figuras", "dibujos_alternativas" o "cuadriculas" con el mismo formato de datos
+  que ya usa la prueba ("cubos" con alturas desde el fondo hasta el frente, "vistas" con celdas
+  "#"/"." de arriba hacia abajo, "cuerpo" con forma y medidas). Conserva esos campos en las
+  preguntas que no cambias.
 Responde SOLO con JSON con la misma forma de la prueba recibida:
 {"titulo": str, "instrucciones": str, "preguntas": [...]}
 """

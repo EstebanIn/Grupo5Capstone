@@ -16,6 +16,11 @@ INSTRUCCIONES = {
 }
 
 
+def _dibujos(pregunta, *claves):
+    # Figuras y cuadrículas son parte del enunciado: las ven ambas versiones.
+    return {k: deepcopy(pregunta[k]) for k in claves if pregunta.get(k)}
+
+
 def contenido_version(instrumento, version):
     if version not in ('estudiante', 'docente'):
         raise ErrorIA('Versión no válida.')
@@ -41,11 +46,13 @@ def contenido_version(instrumento, version):
                                 desarrollo_esperado=pregunta.get('desarrollo_esperado', ''),
                                 explicacion=pregunta.get('explicacion', ''),
                                 criterios=deepcopy(pregunta.get('criterios', [])))
+                item.update(_dibujos(pregunta, 'figuras', 'cuadriculas', 'escala'))
                 base['preguntas'].append(item)
                 continue
             item = {'tipo': 'seleccion', 'enunciado': pregunta['enunciado'], 'alternativas': list(pregunta['alternativas'])}
             if version == 'docente':
                 item.update(correcta=pregunta['correcta'], explicacion=pregunta.get('explicacion', ''))
+            item.update(_dibujos(pregunta, 'figuras', 'dibujos_alternativas'))
             base['preguntas'].append(item)
         base['puntaje_total'] = puntaje_total_prueba(original)
         base['hay_desarrollo'] = any(es_desarrollo(p) for p in original['preguntas'])

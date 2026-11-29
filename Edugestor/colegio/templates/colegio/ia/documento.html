@@ -1,4 +1,4 @@
-{% load ia_extras ia_visuales %}<!doctype html>
+{% load ia_extras ia_visuales ia_figuras %}<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><title>{{ documento.titulo }}</title>
 <style>
 @page { size: A4 {% if horizontal %}landscape{% else %}portrait{% endif %}; margin: 23mm 15mm 20mm;
@@ -31,6 +31,12 @@ th { background: #e4f0e8; } tr { break-inside: avoid; } .rubrica { font-size: 10
 .linea-resultado { position: absolute; left: 2.5mm; right: 2.5mm; bottom: 2.5mm; border-bottom: 0.6px solid #a3b1a8; font-size: 8pt; color: #94a3b8; }
 .pauta-desarrollo p { margin: 1mm 0; } .pauta-desarrollo .criterios { font-size: 9.5pt; margin-top: 2mm; }
 p, li { orphans: 3; widows: 3; } a { color: #166044; overflow-wrap: anywhere; }
+.figuras-pregunta { margin: 2mm 0 1mm; } .figura-pregunta { display: inline-block; vertical-align: top; margin: 0 6mm 2mm 0; break-inside: avoid; }
+.figura-pregunta svg { margin-right: 3mm; vertical-align: top; } .figura-escala { font-size: 9pt; color: #475569; margin: 1mm 0; }
+.figura-pauta { font-size: 9pt; margin: 1mm 0 2mm; padding: 2mm; border: 0.6px dashed #9aaa9c; } .figura-pauta svg { margin: 1mm 4mm 0 0; vertical-align: top; }
+.dibujo-alternativa { display: inline-block; vertical-align: middle; margin: 1mm 3mm 1mm 0; }
+.recuadro-desarrollo.con-cuadriculas { height: auto; min-height: 72mm; } .cuadriculas-pregunta { margin-top: 2mm; }
+.cuadricula-rotulada { display: inline-block; vertical-align: top; margin: 0 7mm 2mm 0; }
 .no-imprimir { margin-bottom: 15px; } @media print { .no-imprimir { display: none; } }
 </style>{% include 'colegio/ia/_visuales_css.html' %}<style>
 body {line-height:1.55} h1 {font-size:20pt} article h1 {font-size:16pt;margin-top:5mm}
@@ -62,21 +68,24 @@ article blockquote,.ejercicios blockquote,.solucionario blockquote {margin:3mm 0
 {% if instrumento.tipo == 'PRUEBA' %}
 {% if documento.hay_desarrollo %}<p class="puntaje-total">Puntaje total: {{ documento.puntaje_total }} puntos.</p>{% endif %}
 <ol>{% for p in documento.preguntas %}{% if p.tipo == 'desarrollo' %}<li class="pregunta desarrollo">{{ p.enunciado|linebreaksbr }} <span class="puntos">({{ p.puntaje }} punto{{ p.puntaje|pluralize }})</span>
+{% figuras_pregunta p version %}
 {% if version == 'estudiante' %}<div class="recuadros">{% for c in p.criterios %}
-<div class="recuadro recuadro-{{ c.clave }}{% if c.clave == 'desarrollo' %}{% if documento.cuadricula %} cuadricula{% else %} lineas{% endif %}{% endif %}">
-<div class="rotulo"><span class="codigo">P{{ forloop.parentloop.counter }} · {{ c.nombre|upper }}</span> <span class="puntos">({{ c.puntaje_maximo }} punto{{ c.puntaje_maximo|pluralize }})</span></div>
-{% if c.clave == 'resultado' %}<div class="linea-resultado">{{ c.nombre }}: </div>{% endif %}
+<div class="recuadro recuadro-{{ c.clave }}{% if c.clave == 'desarrollo' %}{% if p.cuadriculas %} con-cuadriculas{% elif documento.cuadricula %} cuadricula{% else %} lineas{% endif %}{% endif %}">
+<div class="rotulo"><span class="codigo">P{{ forloop.parentloop.counter }} · {{ c.nombre|sin_numero|upper }}</span> <span class="puntos">({{ c.puntaje_maximo }} punto{{ c.puntaje_maximo|pluralize }})</span></div>
+{% if c.clave == 'desarrollo' and p.cuadriculas %}{% cuadriculas_pregunta p %}{% endif %}
+{% if c.clave == 'resultado' %}<div class="linea-resultado">{{ c.nombre|sin_numero }}: </div>{% endif %}
 </div>{% endfor %}</div>
 {% else %}<div class="pauta pauta-desarrollo">
 {% if p.formula %}<p><strong>Fórmula o concepto:</strong> {{ p.formula }}</p>{% endif %}
 {% if p.desarrollo_esperado %}<p><strong>Desarrollo esperado:</strong><br>{{ p.desarrollo_esperado|linebreaksbr }}</p>{% endif %}
 {% if p.resultado %}<p><strong>Resultado esperado:</strong> {{ p.resultado }}</p>{% endif %}
 <table class="criterios"><thead><tr><th style="width:35%">Criterio</th><th style="width:14%">Puntos</th><th>Qué se considera logrado</th></tr></thead>
-<tbody>{% for c in p.criterios %}<tr><td>P{{ forloop.parentloop.counter }} · {{ c.nombre }}</td><td>{{ c.puntaje_maximo }}</td><td>{{ c.descriptor }}</td></tr>{% endfor %}</tbody></table>
+<tbody>{% for c in p.criterios %}<tr><td>P{{ forloop.parentloop.counter }} · {{ c.nombre|sin_numero }}</td><td>{{ c.puntaje_maximo }}</td><td>{{ c.descriptor }}</td></tr>{% endfor %}</tbody></table>
 {% if p.explicacion %}<p>{{ p.explicacion }}</p>{% endif %}
 </div>{% endif %}
 </li>{% else %}<li class="pregunta">{{ p.enunciado|linebreaksbr }}
-<ol class="alternativas">{% for a in p.alternativas %}<li>{{ a }}</li>{% endfor %}</ol>
+{% figuras_pregunta p version %}
+<ol class="alternativas">{% for a in p.alternativas %}<li>{% dibujo_alternativa p forloop.counter0 %}{{ a }}</li>{% endfor %}</ol>
 {% if version == 'docente' %}<div class="pauta"><strong>Respuesta {{ p.correcta|letra }}</strong>: {{ p.explicacion }}</div>{% endif %}
 </li>{% endif %}{% endfor %}</ol>
 {% elif instrumento.tipo == 'RUBRICA' %}

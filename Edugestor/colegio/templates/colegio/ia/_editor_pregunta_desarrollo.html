@@ -9,6 +9,7 @@
         <label for="p{{ i }}_enunciado" style="font-weight:normal">Enunciado o problema</label>
         <textarea id="p{{ i }}_enunciado" name="p{{ i }}_enunciado" rows="3" required>{{ pregunta.enunciado }}</textarea>
     </div>
+    {% if pregunta %}{% include 'colegio/ia/_editor_dibujos.html' %}{% endif %}
     <p class="ayuda">El estudiante responde en tres recuadros: desarrollo, fórmula o concepto, y resultado. Lo siguiente es la pauta; no aparece en la versión del estudiante.</p>
     <div class="ia-desarrollo-pauta">
         <div class="campo">

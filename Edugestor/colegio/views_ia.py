@@ -283,7 +283,24 @@ def _generar_material_con_rag(contexto, d):
 MAX_PREGUNTAS_PRUEBA = 25  # 20 de selección múltiple + 5 de desarrollo
 
 
+def _dibujos_desde_post(post, i):
+    """Figuras guardadas en el editor (campo oculto). Se vuelven a validar en validar_pregunta."""
+    import json
+    if post.get(f'p{i}_quitar_dibujos') or not post.get(f'p{i}_dibujos'):
+        return {}
+    try:
+        datos = json.loads(post[f'p{i}_dibujos'])
+    except ValueError:
+        return {}
+    claves = ('figuras', 'dibujos_alternativas', 'cuadriculas', 'escala')
+    return {k: datos[k] for k in claves if isinstance(datos, dict) and k in datos}
+
+
 def _pregunta_desde_post(post, i):
+    return {**_pregunta_campos_post(post, i), **_dibujos_desde_post(post, i)}
+
+
+def _pregunta_campos_post(post, i):
     if post.get(f'p{i}_tipo') == asistentes.TIPO_DESARROLLO:
         criterios = []
         for j, clave in enumerate(asistentes.CLAVES_DESARROLLO):

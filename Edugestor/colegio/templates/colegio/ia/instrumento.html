@@ -1,5 +1,5 @@
 {% extends 'colegio/ia/base_docente.html' %}
-{% load static ia_extras ia_visuales %}
+{% load static ia_extras ia_visuales ia_figuras %}
 
 {% block titulo %}{{ instrumento.titulo }}{% endblock %}
 {% block extra_css %}{% if editable and instrumento.tipo == 'MATERIAL' %}<link rel="stylesheet" href="{% static 'css/ia_editor_material.css' %}?v=1">{% endif %}{% endblock %}
@@ -81,12 +81,13 @@
         <div class="campo">
             <textarea name="p{{ i }}_enunciado" rows="2" required>{{ pregunta.enunciado }}</textarea>
         </div>
+        {% include 'colegio/ia/_editor_dibujos.html' %}
         {% for alternativa in pregunta.alternativas %}
         <div class="ia-alternativa">
             <input type="radio" name="p{{ i }}_correcta" value="{{ forloop.counter0 }}" title="Marcar como correcta"
                    {% if forloop.counter0 == pregunta.correcta %}checked{% endif %}>
             <span class="letra">{{ forloop.counter0|letra }})</span>
-            <input type="text" name="p{{ i }}_alt{{ forloop.counter0 }}" value="{{ alternativa }}" required>
+            {% dibujo_alternativa pregunta forloop.counter0 %}<input type="text" name="p{{ i }}_alt{{ forloop.counter0 }}" value="{{ alternativa }}"{% if not pregunta.dibujos_alternativas %} required{% endif %}>
         </div>
         {% endfor %}
         <div class="campo" style="margin-top:10px">
@@ -214,6 +215,7 @@
         {% for pregunta in contenido.preguntas %}
         <li>
             {{ pregunta.enunciado|linebreaksbr }}
+            {% figuras_pregunta pregunta 'docente' %}
             {% if pregunta.tipo == 'desarrollo' %}
             <div class="explicacion pauta ia-pauta-desarrollo">
                 <strong>Desarrollo · {{ pregunta.puntaje }} puntos</strong>
@@ -226,7 +228,7 @@
             {% else %}
             <ol class="alternativas">
                 {% for alternativa in pregunta.alternativas %}
-                <li class="{% if forloop.counter0 == pregunta.correcta %}pauta-correcta{% endif %}">{{ alternativa }}</li>
+                <li class="{% if forloop.counter0 == pregunta.correcta %}pauta-correcta{% endif %}">{% dibujo_alternativa pregunta forloop.counter0 %}{{ alternativa }}</li>
                 {% endfor %}
             </ol>
             {% if pregunta.explicacion %}<div class="explicacion pauta">Respuesta {{ pregunta.correcta|letra }}: {{ pregunta.explicacion }}</div>{% endif %}

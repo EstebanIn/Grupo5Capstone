@@ -218,3 +218,13 @@ body.ia-alumno {
 .oa-personal { margin-top: 4px; }
 .oa-personal .oa-opcion-texto { color: #4b5563; }
 .oa-nota { padding: 10px 8px; font-size: 13px; color: var(--ia-texto-suave); }
+
+/* Figuras de prueba (ia/figuras_prueba.py) */
+.figuras-pregunta { margin: 8px 0; }
+.figura-pregunta { display: inline-block; vertical-align: top; margin: 0 18px 8px 0; }
+.figura-pregunta svg, .figura-pauta svg { margin-right: 10px; vertical-align: top; max-width: 100%; height: auto; }
+.figura-escala { font-size: 13px; color: var(--ia-texto-suave); margin: 4px 0; }
+.figura-pauta { font-size: 13px; margin: 4px 0 10px; padding: 8px; border: 1px dashed #9aaa9c; border-radius: 6px; }
+.dibujo-alternativa { display: inline-block; vertical-align: middle; margin-right: 8px; }
+.ia-dibujos-editor { margin: 8px 0; padding: 10px; background: #f9fafb; border-radius: 8px; }
+.ia-alternativa .dibujo-alternativa svg { height: 48px; width: auto; }
