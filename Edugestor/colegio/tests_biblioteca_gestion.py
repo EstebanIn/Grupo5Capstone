@@ -41,7 +41,7 @@ class GestionBibliotecaTests(BibliotecaBase, AsistenteIATestBase):
         historia = self.fila(pagina, 'Historia, Geografía y Ciencias Sociales')
         self.assertEqual(historia['estado'], 'sin_fuente')
         self.assertContains(pagina, f'?proponer={self.carga_historia.pk}#proponer')
-        self.assertContains(pagina, 'Indexar ahora')
+        self.assertContains(pagina, 'El administrador la está indexando')
 
         self.sincronizar()
         pagina = self.client.get(reverse('ia_biblioteca'))
@@ -69,8 +69,10 @@ class GestionBibliotecaTests(BibliotecaBase, AsistenteIATestBase):
         pagina = self.client.get(reverse('ia_biblioteca'))
         self.assertEqual(self.fila(pagina, 'Historia, Geografía y Ciencias Sociales')['estado'], 'propuesta')
         self.assertContains(pagina, 'Mis propuestas')
-        # Una propuesta no se puede indexar hasta que el administrador la apruebe.
-        self.assertEqual(self.client.post(reverse('ia_biblioteca_actualizar', args=[fuente.pk])).status_code, 404)
+        # El docente no puede aprobarla ni indexarla: eso lo hace el administrador.
+        self.client.post(reverse('panel_admin_biblioteca_revisar', args=[fuente.pk]), {'accion': 'aprobar'})
+        fuente.refresh_from_db()
+        self.assertFalse(fuente.aprobada)
 
     def test_rechaza_dominios_no_oficiales_duplicados_y_cursos_ajenos(self):
         for url in ('https://evil.test/programa', 'http://www.curriculumnacional.cl/recursos/x',
@@ -163,21 +165,27 @@ class GestionBibliotecaTests(BibliotecaBase, AsistenteIATestBase):
                                            ciclo='BASICA', nivel=4)['estado'], 'lista')
 
     # ---------- Vectores ----------
-    def test_vectores_requieren_proveedor_real_y_avanzan_por_lotes(self):
+    def test_vectores_los_crea_el_administrador_por_lotes(self):
+        from .tasks import indexar_vectores_biblioteca
         self.sincronizar()
-        respuesta = self.client.post(reverse('ia_biblioteca_vectores'), {'maximo': 25})
-        self.assertContains(self.client.get(respuesta.url), 'Selecciona Qwen o Gemini')
+        url = reverse('panel_admin_biblioteca_vectores')
+        with mock.patch('colegio.tasks.indexar_vectores_biblioteca.apply_async') as encolar:
+            self.client.post(url, {'proveedor': 'qwen', 'maximo': 25})
+        encolar.assert_not_called()
 
-        with mock.patch('colegio.ia.rag.crear_embeddings', side_effect=lambda textos, **k: [[1.0] + [0.0] * 767] * len(textos)):
-            self.client.post(reverse('ia_biblioteca_vectores'),
-                             {'proveedor': 'qwen', 'maximo': 25, 'idempotencia': uuid.uuid4()})
-        trabajo = TrabajoIA.objects.get(operacion='biblioteca_vectores')
-        self.assertEqual(trabajo.estado, 'completado', trabajo.mensaje)
+        self.client.force_login(self.admin)
+        respuesta = self.client.post(url, {'proveedor': 'simulado', 'maximo': 25})
+        self.assertContains(self.client.get(respuesta.url), 'Elige Qwen o Gemini')
+        with mock.patch('colegio.ia.rag.crear_embeddings', side_effect=lambda textos, **k: [[1.0] + [0.0] * 767] * len(textos)), \
+             mock.patch('colegio.tasks.indexar_vectores_biblioteca.apply_async',
+                        side_effect=lambda args, retry: indexar_vectores_biblioteca(*args)):
+            self.client.post(url, {'proveedor': 'qwen', 'maximo': 25})
         qwen = next(v for v in gestion.estado_vectores() if v['proveedor'] == 'qwen')
         self.assertEqual(qwen['listos'], qwen['total'])
 
     def test_error_sin_fuentes_lleva_a_la_biblioteca(self):
-        self.client.post(reverse('ia_crear_prueba'), {'proveedor': 'qwen', 'carga': self.carga_historia.pk,
+        self.usar_proveedor_institucion('qwen')
+        self.client.post(reverse('ia_crear_prueba'), {'carga': self.carga_historia.pk,
                                                       'tema': 'Pueblos', 'cantidad': 3, 'dificultad': 'media'})
         trabajo = TrabajoIA.objects.get(operacion='prueba')
         self.assertIn('Biblioteca curricular', trabajo.mensaje)

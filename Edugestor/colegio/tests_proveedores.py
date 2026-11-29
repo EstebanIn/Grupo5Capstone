@@ -66,19 +66,36 @@ class ProveedoresVistaTests(AsistenteIATestBase):
     def setUp(self):
         super().setUp();self.client.force_login(self.usuario_docente)
 
-    def test_selector_persiste_y_rechaza_redirect_externo(self):
+    def test_admin_fija_el_proveedor_de_la_institucion(self):
+        from .models import ConfiguracionIA
+        self.client.force_login(self.usuario_admin)
         respuesta=self.client.post(reverse('seleccionar_proveedor_ia'),{'proveedor':'qwen','next':'https://externo.test'})
-        self.assertRedirects(respuesta,reverse('registro_ia'))
-        self.assertEqual(self.client.session['ia_proveedor'],'qwen')
-        self.assertEqual(self.client.post(reverse('seleccionar_proveedor_ia'),{'proveedor':'desconocido'}).status_code,400)
+        self.assertRedirects(respuesta,reverse('registro_ia'),fetch_redirect_response=False)
+        self.assertEqual(ConfiguracionIA.objects.get(institucion=self.institucion).proveedor,'qwen')
+        self.assertNotIn('ia_proveedor',self.client.session)
+        self.client.post(reverse('seleccionar_proveedor_ia'),{'proveedor':'desconocido'})
+        self.assertEqual(ConfiguracionIA.objects.get(institucion=self.institucion).proveedor,'qwen')
+        # El docente usa lo que fijó el administrador, sin poder cambiarlo.
+        self.client.force_login(self.usuario_docente)
+        self.assertEqual(self.client.post(reverse('seleccionar_proveedor_ia'),{'proveedor':'gemini'}).status_code,403)
+        self.assertEqual(self.client.get(reverse('ia_documentos')).wsgi_request.ia_proveedor,'qwen')
 
     def test_selector_requiere_csrf(self):
-        cliente=Client(enforce_csrf_checks=True);cliente.force_login(self.usuario_docente)
+        cliente=Client(enforce_csrf_checks=True);cliente.force_login(self.usuario_admin)
         self.assertEqual(cliente.post(reverse('seleccionar_proveedor_ia'),{'proveedor':'qwen'}).status_code,403)
 
+    def test_docente_y_alumno_no_ven_selector_ni_registro(self):
+        for usuario,pagina in ((self.usuario_docente,'asistente_docente'),(self.usuario_alumno,'tutor_alumno')):
+            self.client.force_login(usuario)
+            contenido=self.client.get(reverse(pagina)).content.decode()
+            self.assertNotIn('Proveedor de IA',contenido)
+            self.assertNotIn(reverse('registro_ia'),contenido)
+            self.assertNotIn(reverse('seleccionar_proveedor_ia'),contenido)
+
     def test_formulario_qwen_registra_sin_guardar_prompt(self):
+        self.usar_proveedor_institucion('qwen')
         with mock.patch('colegio.ia.rag.buscar_fragmentos', return_value=[]), mock.patch('colegio.ia.qwen.generar',return_value=json.dumps({'titulo':'Material', 'contenido':'Texto educativo','ejercicios':'','solucionario':''})):
-            respuesta=self.client.post(reverse('ia_crear_material'),{'proveedor':'qwen','carga':self.carga.pk,'tema':'Contenido privado no persistir','tipo':'guia','objetivo':'OA','contexto_curricular':'personalizado'})
+            respuesta=self.client.post(reverse('ia_crear_material'),{'carga':self.carga.pk,'tema':'Contenido privado no persistir','tipo':'guia','objetivo':'OA','contexto_curricular':'personalizado'})
         self.assertEqual(respuesta.status_code,302)
         registro=RegistroIA.objects.get(usuario=self.usuario_docente)
         self.assertEqual((registro.proveedor,registro.estado),('qwen','OK'))
@@ -86,18 +103,22 @@ class ProveedoresVistaTests(AsistenteIATestBase):
         self.assertGreater(registro.caracteres_salida, 0)
 
     def test_errores_rag_se_registran(self):
-        self.client.post(reverse('ia_crear_prueba'),{'proveedor':'qwen','carga':self.carga.pk,'tema':'Sumas','cantidad':3,'dificultad':'media'})
+        self.usar_proveedor_institucion('qwen')
+        self.client.post(reverse('ia_crear_prueba'),{'carga':self.carga.pk,'tema':'Sumas','cantidad':3,'dificultad':'media'})
         registro=RegistroIA.objects.get(usuario=self.usuario_docente)
         self.assertEqual(registro.estado,'ERROR')
         self.assertIn('No hay fuentes curriculares',registro.detalle)
         self.assertIn('Biblioteca curricular',registro.detalle)
 
-    def test_registro_solo_del_usuario(self):
+    def test_registro_solo_para_el_administrador_de_la_institucion(self):
         registro=RegistroIA.objects.create(usuario=self.usuario_otro_docente,proveedor='qwen',operacion='Privada',estado='OK')
-        self.assertEqual(self.client.get(reverse('detalle_registro_ia',args=[registro.pk])).status_code,404)
+        self.assertEqual(self.client.get(reverse('detalle_registro_ia',args=[registro.pk])).status_code,302)
+        self.assertEqual(self.client.get(reverse('registro_ia')).status_code,302)
+        self.client.force_login(self.usuario_admin)
         respuesta=self.client.get(reverse('registro_ia'))
-        self.assertNotContains(respuesta,'Privada')
+        self.assertContains(respuesta,'Privada')
         self.assertNotContains(respuesta,'GEMINI_API_KEY=')
+        self.assertEqual(self.client.get(reverse('detalle_registro_ia',args=[registro.pk])).status_code,200)
 
     def test_tutor_simulado_no_llama_embeddings(self):
         self.client.force_login(self.usuario_alumno)
@@ -176,24 +197,24 @@ class BotonIndexarQwenTests(AsistenteIATestBase):
         with mock.patch('colegio.ia.views_proveedores.reindexar_qwen', return_value=self.estado) as indexar:
             return self.client.post(reverse('indexar_qwen_ia'), HTTP_HOST='localhost'), indexar
 
-    def test_docente_procesa_un_lote(self):
-        respuesta, indexar = self.enviar(self.usuario_docente)
+    def test_admin_procesa_un_lote(self):
+        respuesta, indexar = self.enviar(self.usuario_admin)
         self.assertEqual(respuesta.json(), self.estado)
         indexar.assert_called_once_with(max_lotes=1)
 
-    def test_alumno_no_puede_indexar(self):
-        respuesta, indexar = self.enviar(self.usuario_alumno)
-        self.assertEqual(respuesta.status_code, 403)
-        indexar.assert_not_called()
+    def test_docente_y_alumno_no_pueden_indexar(self):
+        for usuario in (self.usuario_docente, self.usuario_alumno):
+            respuesta, indexar = self.enviar(usuario)
+            self.assertEqual(respuesta.status_code, 403)
+            indexar.assert_not_called()
 
     @override_settings(QWEN_API_KEY='')
     def test_sin_clave_no_indexa(self):
-        respuesta, indexar = self.enviar(self.usuario_docente)
+        respuesta, indexar = self.enviar(self.usuario_admin)
         self.assertEqual(respuesta.status_code, 400)
         indexar.assert_not_called()
 
-    def test_boton_solo_visible_para_docente(self):
-        for usuario, visible in ((self.usuario_docente, True), (self.usuario_alumno, False)):
-            self.client.force_login(usuario)
-            respuesta = self.client.get(reverse('registro_ia'))
-            self.assertEqual('id="indexar-qwen"' in respuesta.content.decode(), visible)
+    def test_boton_visible_en_el_panel_del_administrador(self):
+        self.client.force_login(self.usuario_admin)
+        respuesta = self.client.get(reverse('registro_ia'))
+        self.assertContains(respuesta, 'id="indexar-qwen"')

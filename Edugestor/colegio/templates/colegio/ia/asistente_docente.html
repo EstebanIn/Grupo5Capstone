@@ -9,7 +9,6 @@
     </div>
     <div class="ia-contexto">
         <span>{{ request.institucion.nombre }}</span>
-        <a href="{% url 'registro_ia' %}" class="ia-proveedor">{{ ia_proveedor|title }}{% if ia_modelo and ia_modelo != ia_proveedor %} · {{ ia_modelo }}{% endif %} <span aria-hidden="true">↗</span></a>
     </div>
 </header>
 {% endblock %}
@@ -45,8 +44,8 @@
 
 <details class="ia-panel ia-cobertura">
     <summary>Cobertura curricular disponible</summary>
-    <p>Fragmentos indexados por curso y asignatura para {{ ia_proveedor|title }}. Cada borrador muestra las fuentes consultadas; consultarlas no garantiza que respalden cada pregunta.</p>
+    <p>Fragmentos indexados por curso y asignatura. Cada borrador muestra las fuentes consultadas; consultarlas no garantiza que respalden cada pregunta.</p>
     <ul>{% for fila in cobertura %}<li>{{ fila.carga.curso }} · {{ fila.carga.asignatura.nombre_asignatura }}: {{ fila.disponibles }} de {{ fila.total }} fragmentos disponibles. {{ fila.metodo }}.</li>{% empty %}<li>No hay cargas académicas asignadas.</li>{% endfor %}</ul>
-    <a href="{% url 'ia_biblioteca' %}">Consultar y actualizar biblioteca curricular →</a>
+    <a href="{% url 'ia_biblioteca' %}">Ver la biblioteca curricular →</a>
 </details>
 {% endblock %}

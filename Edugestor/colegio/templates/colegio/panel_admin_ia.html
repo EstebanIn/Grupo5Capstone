@@ -1,0 +1,71 @@
+{% extends 'colegio/base_admin.html' %}
+{% load static tz %}
+
+{% block title %}Inteligencia artificial | EduGestor{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/ia.css' %}?v=admin-ia-1">
+<style>
+.admin-ia { max-width: 1180px; }
+.admin-ia > header p { margin: 8px 0 22px; color: #4b5563; line-height: 1.55; max-width: 900px; }
+.admin-ia .ia-panel { background: #fff; border-radius: 12px; padding: 20px 22px; margin-bottom: 22px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.admin-ia h2 { font-size: 19px; margin-bottom: 10px; }
+.registro-resumen { display: flex; gap: 32px; flex-wrap: wrap; }
+.registro-resumen h3 { font-size: 16px; margin-bottom: 6px; }
+.registro-resumen p { font-size: 14px; line-height: 1.7; }
+.registro-scroll { overflow-x: auto; }
+.registro-detalle dt { font-size: 13px; color: #596779; margin-top: 14px; }
+.registro-detalle dd { margin: 5px 0; overflow-wrap: anywhere; }
+.registro-fuente { padding: 15px 0; border-bottom: 1px solid #e5e7eb; line-height: 1.6; }
+.registro-fuente p { margin-top: 7px; color: #4b5563; }
+.registro-estado { font-weight: 700; } .registro-error { color: #a32525; }
+.registro-vacio { padding: 30px 0; line-height: 1.8; color: #52606f; }
+.registro-huella { font-family: monospace; font-size: 12px; }
+.registro-filtro { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.registro-filtro select { padding: 7px 9px; border-radius: 8px; border: 1px solid #d1d5db; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="admin-ia">
+<header>
+    <h2 style="font-size:26px">Inteligencia artificial</h2>
+    <p>Configura el proveedor y las claves que usa toda la institución, completa los índices y revisa el uso. Docentes y alumnos solo usan el asistente y el tutor: no ven claves, no eligen proveedor y no acceden a este registro.</p>
+</header>
+
+<section class="ia-panel registro-resumen" aria-label="Estado de la IA de la institución">
+    <div><h3>En uso</h3><p><strong>{{ ia_proveedor|title }}</strong>{% if ia_modelo and ia_modelo != ia_proveedor %} · {{ ia_modelo }}{% endif %}<br>Para todos los docentes y alumnos</p></div>
+    <div><h3>Gemini</h3><p>{% if gemini_configurado %}Clave configurada{% else %}Sin clave configurada{% endif %}</p></div>
+    <div><h3>Qwen</h3><p>{% if qwen_configurado %}Clave configurada{% else %}Sin clave configurada{% endif %}<br>{% if indices.completo %}RAG disponible{% else %}RAG pendiente de indexación{% endif %}</p></div>
+    <div><h3>Índice Qwen</h3><p>Curricular: <span id="indice-curricular">{{ indices.curricular_completos }}</span> de {{ indices.curricular_total }} fragmentos<br>Tutor: <span id="indice-tutor">{{ indices.tutor_completos }}</span> de {{ indices.tutor_total }} fragmentos</p></div>
+    <div><h3>Fuentes curriculares</h3><p><a href="{% url 'panel_admin_biblioteca' %}">Biblioteca curricular →</a></p></div>
+</section>
+
+{% if registro %}
+<section class="ia-panel"><a class="ia-volver" href="{% url 'registro_ia' %}">← Todas las operaciones</a><h2>Operación #{{ registro.pk }}</h2>
+<dl class="registro-detalle"><dt>Usuario</dt><dd>{{ registro.usuario.get_full_name|default:registro.usuario.username }} · {{ registro.usuario.get_tipo_usuario_display }}</dd>
+<dt>Operación y fecha</dt><dd>{{ registro.operacion }} · {{ registro.fecha|timezone:'America/Santiago'|date:'d/m/Y H:i' }}</dd>
+<dt>Proveedor y modelo</dt><dd>{{ registro.proveedor|title }} · {{ registro.modelo|default:'Sin llamada al modelo' }}</dd>
+<dt>Estado y duración</dt><dd>{{ registro.estado }} · {{ registro.duracion_ms }} ms{% if registro.detalle %}<br>{{ registro.detalle }}{% endif %}</dd>
+{% if registro.diagnostico %}<dt>Diagnóstico seguro</dt><dd>{{ registro.diagnostico.categoria }} · HTTP {{ registro.diagnostico.http|default_if_none:'sin respuesta' }} · {{ registro.diagnostico.identificador|default:'sin identificador' }} · {{ registro.diagnostico.duracion_ms }} ms</dd>{% endif %}
+<dt>Entrada preparada para el proveedor</dt><dd>{{ registro.caracteres_entrada }} caracteres de contexto y mensajes. Respuesta: {{ registro.caracteres_salida }} caracteres.</dd>
+<dt>Huella de la entrada</dt><dd class="registro-huella">{{ registro.huella_entrada|default:'La solicitud no llegó al proveedor' }}</dd></dl>
+<h2 style="margin-top:28px">Archivos procesados</h2>{% for archivo in registro.archivos %}<p>{{ archivo.tipo }} · {{ archivo.bytes }} bytes</p><p class="registro-huella">SHA-256: {{ archivo.sha256 }}</p>{% empty %}<p>Sin imágenes ni PDF adjuntos.</p>{% endfor %}
+<h2 style="margin-top:28px">Lectura de respuestas</h2>{% if registro.lectura %}<div class="registro-scroll"><table class="ia-tabla"><thead><tr><th>Pregunta</th><th>Marca leída</th><th>Estado de lectura</th></tr></thead><tbody>{% for item in registro.lectura %}<tr><td>{{ item.pregunta }}</td><td>{% if item.tipo == 'desarrollo' %}Desarrollo: {% if item.con_desarrollo %}procedimiento{% else %}sin procedimiento{% endif %} · {% if item.con_formula %}fórmula{% else %}sin fórmula{% endif %} · {% if item.con_resultado %}resultado{% else %}sin resultado{% endif %}{% else %}{{ item.marcada|default_if_none:'Sin marca' }}{% endif %}</td><td>{{ item.estado }}</td></tr>{% endfor %}</tbody></table></div><p style="margin-top:12px">Lectura inicial de la IA. La confirmación del docente y la nota definitiva están en la corrección de la prueba.</p>{% else %}<p>Esta operación no produjo una lectura estructurada de alternativas.</p>{% endif %}
+<h2 style="margin-top:28px">Fuentes consultadas por la IA</h2>{% for fuente in registro.fuentes %}<article class="registro-fuente"><strong>{{ fuente.titulo }} · pág. {{ fuente.pagina|default_if_none:'sin indicar' }}</strong><p>{{ fuente.fragmento }}</p><small>Método: {% if fuente.metodo == 'catalogo_oa' %}OA oficial elegido por el docente{% else %}{{ fuente.metodo }}{% endif %}{% if fuente.puntaje is not None %} · puntaje {{ fuente.puntaje }}{% endif %}</small></article>{% empty %}<p>No se recuperaron fuentes documentales para esta operación.</p>{% endfor %}
+</section>
+{% else %}
+{% include 'colegio/ia/_conexiones.html' %}
+{% if not indices.completo %}{% include 'colegio/ia/_indexar_qwen.html' %}{% endif %}
+<section class="ia-panel" id="registro"><h2>Uso de la IA en la institución</h2>
+{% if registros %}
+<div class="registro-scroll"><table class="ia-tabla"><thead><tr><th>Fecha y hora (Chile)</th><th>Usuario</th><th>Operación</th><th>Proveedor</th><th>Estado</th><th>Tiempo</th><th></th></tr></thead><tbody>
+{% for item in registros %}<tr><td>{{ item.fecha|timezone:'America/Santiago'|date:'d/m/Y H:i' }}</td><td><a href="?usuario={{ item.usuario_id }}#registro">{{ item.usuario.get_full_name|default:item.usuario.username }}</a><br><small>{{ item.usuario.get_tipo_usuario_display }}</small></td><td>{{ item.operacion }}</td><td>{{ item.proveedor|title }}</td><td class="registro-estado {% if item.estado == 'ERROR' %}registro-error{% endif %}">{{ item.estado }}</td><td>{{ item.duracion_ms }} ms</td><td><a href="{% url 'detalle_registro_ia' item.pk %}">Ver detalle</a></td></tr>{% endfor %}
+</tbody></table></div>
+{% if request.GET.usuario %}<p><a href="{% url 'registro_ia' %}#registro">Ver todos los usuarios</a></p>{% endif %}
+{% else %}<div class="registro-vacio">Todavía no hay operaciones registradas en la institución.</div>{% endif %}
+</section>
+{% endif %}
+<p style="font-size:13px;color:#596779;line-height:1.6">Por privacidad, el registro no guarda prompts completos, claves API ni copias de los archivos: solo metadatos de cada operación.</p>
+</div>
+{% endblock %}

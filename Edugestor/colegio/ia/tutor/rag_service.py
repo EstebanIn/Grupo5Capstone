@@ -7,6 +7,11 @@ from django.conf import settings
 from .retriever import buscar_chunks_relevantes
 
 
+def _sin_tildes(texto):
+    import unicodedata
+    return ''.join(c for c in unicodedata.normalize('NFKD', str(texto or '').lower()) if not unicodedata.combining(c))
+
+
 @lru_cache(maxsize=1)
 def cargar_documentos_rag():
     ruta = (
@@ -32,6 +37,10 @@ def recuperar_contexto(pregunta, top_k=4, contexto=None):
              'nivel': contexto.get('grado')}
     if biblioteca.fragmentos_scope(**scope).exists():
         return biblioteca.recuperar(consulta=pregunta, limite=top_k, **scope)
+    # El corpus anterior (y su índice Qwen) es solo el libro de Matemática: otra asignatura
+    # sin fuentes en la biblioteca no debe recibir fragmentos de matemática.
+    if 'matem' not in _sin_tildes(scope['asignatura']):
+        return []
     from colegio.ia.proveedor import proveedor_activo
     if proveedor_activo() == 'qwen':
         from colegio.ia.indice_qwen import documentos_tutor_qwen

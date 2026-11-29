@@ -1,6 +1,6 @@
 <section class="ia-panel" aria-label="Indexación de Qwen">
   <h2>Completar índice de Qwen</h2>
-  <p>Prepara los fragmentos pendientes para la búsqueda con Qwen. {% if qwen_configurado %}Envía esos textos a Qwen usando la clave vigente en tu sesión, consume cuota y puede tener costo. El índice queda disponible para todos los usuarios y los vectores de Gemini se conservan. Mantén esta página abierta; si se interrumpe, puedes continuar después.{% else %}Primero conecta tu clave de Qwen en «Conexiones de IA».{% endif %}</p>
+  <p>Prepara los fragmentos pendientes para la búsqueda con Qwen. {% if qwen_configurado %}Envía esos textos a Qwen usando la clave de la institución, consume cuota y puede tener costo. El índice queda disponible para todos los usuarios y los vectores de Gemini se conservan. Mantén esta página abierta; si se interrumpe, puedes continuar después.{% else %}Primero conecta la clave de Qwen en «Conexiones de IA».{% endif %}</p>
   <form id="indexar-qwen" method="post" action="{% url 'indexar_qwen_ia' %}">{% csrf_token %}
     <button type="submit" class="ia-boton" {% if not qwen_configurado %}disabled{% endif %}>Completar índice Qwen</button>
   </form>

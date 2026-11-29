@@ -106,7 +106,7 @@ class CatalogoVistaTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        cls.usuario = Usuario.objects.create_user(username='catalogo-docente', rut='1-9', tipo_usuario='DOCENTE')
+        cls.usuario = Usuario.objects.create_user(username='catalogo-admin', rut='1-9', tipo_usuario='ADMIN')
         cls.apoderado = Usuario.objects.create_user(username='catalogo-apoderado', rut='2-7', tipo_usuario='APODERADO')
 
     def setUp(self):
