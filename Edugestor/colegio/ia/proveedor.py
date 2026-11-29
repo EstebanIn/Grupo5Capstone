@@ -117,7 +117,8 @@ def _generar_gemini(sistema, mensajes, formato_json, temperatura):
         temperature=temperatura,
         response_mime_type="application/json" if formato_json else "text/plain",
     )
-    modelos = [valor('gemini', 'model')]
+    principal = valor('gemini', 'model')
+    modelos = [principal] + [m for m in getattr(settings, 'GEMINI_MODELOS_RESPALDO', []) if m and m != principal]
     for indice, modelo in enumerate(modelos):
         try:
             respuesta = cliente.models.generate_content(model=modelo, contents=contenidos, config=configuracion)
