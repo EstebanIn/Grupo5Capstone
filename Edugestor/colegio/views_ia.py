@@ -563,14 +563,19 @@ def tutor_alumno(request):
                 anotar(estado='ERROR', detalle=str(error))
                 messages.error(request, str(error))
             else:
-                historial = (historial + [
+                nuevos = [
                     {"rol": "usuario", "texto": mensaje},
                     {
                         "rol": "modelo",
                         "texto": resultado["respuesta"],
                         "fuentes": resultado.get("fuentes", []),
                     },
-                ])[-2 * asistentes.MAX_MENSAJES_HISTORIAL:]
+                ]
+                if resultado.get("local"):
+                    # Respuesta fija de seguridad: queda marcada y no se envía al proveedor después.
+                    for item in nuevos:
+                        item["local"] = True
+                historial = (historial + nuevos)[-2 * asistentes.MAX_MENSAJES_HISTORIAL:]
                 request.session[_clave_historial(asignatura)] = historial
                 return redirect(f"{request.path}?asignatura={asignatura.pk}#ultimo")
 
